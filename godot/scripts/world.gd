@@ -258,51 +258,49 @@ func _show_message(text: String) -> void:
 func _interact() -> void:
 	var nearest: Dictionary = {}
 	var nearest_d := 2.4
-	for p in pickups:
-		if not p.get("taken",false):
-			var d: float = player.global_position.distance_to(p.node.global_position)
+	for pickup in pickups:
+		if not pickup.get("taken", false):
+			var d: float = player.global_position.distance_to(pickup.node.global_position)
 			if d < nearest_d:
 				nearest_d = d
-				nearest = p
+				nearest = pickup
 	if not nearest.is_empty():
-		var id: String = nearest.id
+		var item_id: String = nearest.id
 		nearest.node.queue_free()
 		nearest["taken"] = true
-		match id:
-			"basement_key":
-				key_found = true
-				_show_message("获得储藏室钥匙")
-			"fuse_a","fuse_b":
-				fuse_count += 1
-				_show_message("获得保险丝（%d/2）" % fuse_count)
-			"pliers":
-				pliers_found = true
-				_show_message("获得钳子")
-			"medkit":
-				_show_message("找到急救包，生命恢复")
+		if item_id == "basement_key":
+			key_found = true
+			_show_message("获得储藏室钥匙")
+		elif item_id == "fuse_a" or item_id == "fuse_b":
+			fuse_count += 1
+			_show_message("获得保险丝（%d/2）" % fuse_count)
+		elif item_id == "pliers":
+			pliers_found = true
+			_show_message("获得钳子")
+		elif item_id == "medkit":
+			_show_message("找到急救包，生命恢复")
 		return
 	for obj in interactables:
 		if player.global_position.distance_to(obj.position) < 2.5:
-			match obj.id:
-				"storage_door":
-					if key_found:
+			if obj.id == "storage_door":
+				if key_found:
 					_show_message("储藏室门锁已经打开（场景通道待完善）")
 				else:
 					_show_message("门锁着，需要储藏室钥匙")
-				"breaker":
-					if not pliers_found:
-						_show_message("电闸被铁丝缠住，需要钳子")
-					elif fuse_count < 2:
-						_show_message("电闸还缺少保险丝")
-					else:
-						power_on = true
-						_show_message("电闸启动！正门解锁")
-				"exit":
-					if power_on:
-						_show_message("你冲出老宅，成功逃脱！")
-						player.can_move = false
-					else:
-						_show_message("正门没有电，先启动地下室电闸")
+			elif obj.id == "breaker":
+				if not pliers_found:
+					_show_message("电闸被铁丝缠住，需要钳子")
+				elif fuse_count < 2:
+					_show_message("电闸还缺少保险丝")
+				else:
+					power_on = true
+					_show_message("电闸启动！正门解锁")
+			elif obj.id == "exit":
+				if power_on:
+					_show_message("你冲出老宅，成功逃脱！")
+					player.can_move = false
+				else:
+					_show_message("正门没有电，先启动地下室电闸")
 			return
 	_show_message("附近没有可交互的物品")
 
