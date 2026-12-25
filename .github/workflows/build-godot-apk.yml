@@ -54,14 +54,14 @@ jobs:
           ANDROID_HOME: ${{ env.ANDROID_HOME }}
           ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
         run: |
-          mkdir -p build
+          mkdir -p godot/build
           godot-bin/Godot_v4.3-stable_linux.x86_64 --headless --verbose --path godot --export-debug "Android" build/NightEscape-Android.apk
-          test -s build/NightEscape-Android.apk
-          ls -lh build/NightEscape-Android.apk
+          test -s godot/build/NightEscape-Android.apk
+          ls -lh godot/build/NightEscape-Android.apk
 
       - name: Upload Godot APK
         uses: actions/upload-artifact@v4
         with:
           name: NightEscape-Godot-APK
-          path: build/NightEscape-Android.apk
+          path: godot/build/NightEscape-Android.apk
           retention-days: 14
