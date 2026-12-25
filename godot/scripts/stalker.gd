@@ -83,38 +83,37 @@ func _physics_process(delta: float) -> void:
 			search_timer = 4.0
 	var target := global_position
 	var speed := patrol_speed
-	match state:
-		State.PATROL:
-			if waypoints.size() > 0:
-				target = waypoints[waypoint_index]
-				if global_position.distance_to(target) < 0.65:
-					waypoint_index = (waypoint_index + 1) % waypoints.size()
-			State.INVESTIGATE:
-			target = last_known_position
-			speed = patrol_speed * 1.25
-		State.CHASE:
-			target = player.global_position
-			speed = chase_speed
-		State.SEARCH:
-			target = last_known_position
-			speed = patrol_speed
-			search_timer -= delta
-			if search_timer <= 0.0:
-				state = State.PATROL
+	if state == State.PATROL:
+		if waypoints.size() > 0:
+			target = waypoints[waypoint_index]
+			if global_position.distance_to(target) < 0.65:
+				waypoint_index = (waypoint_index + 1) % waypoints.size()
+	elif state == State.INVESTIGATE:
+		target = last_known_position
+		speed = patrol_speed * 1.25
+	elif state == State.CHASE:
+		target = player.global_position
+		speed = chase_speed
+	elif state == State.SEARCH:
+		target = last_known_position
+		speed = patrol_speed
+		search_timer -= delta
+		if search_timer <= 0.0:
+			state = State.PATROL
 	var flat := target - global_position
-	flat.y = 0
+	flat.y = 0.0
 	if flat.length() > 0.12:
 		var direction := flat.normalized()
 		velocity.x = direction.x * speed
 		velocity.z = direction.z * speed
 		look_at(global_position + direction, Vector3.UP)
 	else:
-		velocity.x = move_toward(velocity.x, 0, speed * 3 * delta)
-		velocity.z = move_toward(velocity.z, 0, speed * 3 * delta)
+		velocity.x = move_toward(velocity.x, 0.0, speed * 3.0 * delta)
+		velocity.z = move_toward(velocity.z, 0.0, speed * 3.0 * delta)
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 	else:
-		velocity.y = 0
+		velocity.y = 0.0
 	move_and_slide()
 	if distance < 1.15:
 		get_tree().call_group("game_manager", "player_caught")
