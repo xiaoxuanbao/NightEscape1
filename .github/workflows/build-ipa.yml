@@ -3,11 +3,20 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+
+# Do not cancel a build just because another push arrives.
+concurrency:
+  group: night-escape-ios-ipa
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: macos-14
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Show Xcode version
+        run: xcodebuild -version
       - name: Build app
         run: xcodebuild -project NightEscape.xcodeproj -scheme NightEscape -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO
       - name: Package IPA
