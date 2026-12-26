@@ -63,6 +63,7 @@ var alien_attack_cooldowns: Dictionary = {}
 var alien_spawn_timer := 8.0
 var oxygen_stations: Array[Node3D] = []
 var solar_panels: Array[Node3D] = []
+var battery_banks: Array[Node3D] = []
 var base_energy := 0.0
 
 var current_planet := 0
@@ -525,7 +526,8 @@ func _update_hud() -> void:
 	pieces.append("生物纤维:%d" % inventory_system.count(23))
 	pieces.append("供氧站:%d" % inventory_system.count(24))
 	pieces.append("太阳能板:%d" % inventory_system.count(25))
-	pieces.append("基地电量:%d%%" % int(base_energy))
+	pieces.append("储能电池:%d" % inventory_system.count(26))
+	pieces.append("基地电量:%d/%d" % [int(base_energy),int(_energy_capacity())])
 	inventory_label.text = "背包  "+ "   ".join(pieces)
 
 
@@ -816,6 +818,7 @@ func _load_planet_world() -> bool:
 		player.position = Vector3(float(p[0]),float(p[1]),float(p[2]))
 	_restore_oxygen_stations(parsed.get("oxygen_stations",[]))
 	_restore_solar_panels(parsed.get("solar_panels",[]))
+	_restore_battery_banks(parsed.get("battery_banks",[]))
 	base_energy = float(parsed.get("base_energy",0.0))
 	day_clock = float(parsed.get("day_clock",0.22))
 	oxygen_level = float(parsed.get("oxygen",100.0))
@@ -830,7 +833,16 @@ func _save_planet_world() -> void:
 	var rows: Array = []
 	for p in blocks:
 		rows.append([p.x,p.y,p.z,blocks[p]])
-	var data := {"blocks":rows,"inventory":inventory_system.to_data(),"player":[player.position.x,player.position.y,player.position.z],"day_clock":day_clock,"planet":current_planet,"oxygen":survival_system.oxygen,"health":survival_system.health,"hunger":survival_system.hunger,"suit":suit_equipped,"tank":oxygen_tank}
+	var panel_rows: Array = []
+	for panel in solar_panels:
+		if is_instance_valid(panel): panel_rows.append([panel.position.x,panel.position.y,panel.position.z])
+	var station_rows: Array = []
+	for station in oxygen_stations:
+		if is_instance_valid(station): station_rows.append([station.position.x,station.position.y,station.position.z])
+	var battery_rows: Array = []
+	for bank in battery_banks:
+		if is_instance_valid(bank): battery_rows.append([bank.position.x,bank.position.y,bank.position.z])
+	var data := {"blocks":rows,"solar_panels":panel_rows,"oxygen_stations":station_rows,"battery_banks":battery_rows,"base_energy":base_energy,"inventory":inventory_system.to_data(),"player":[player.position.x,player.position.y,player.position.z],"day_clock":day_clock,"planet":current_planet,"oxygen":survival_system.oxygen,"health":survival_system.health,"hunger":survival_system.hunger,"suit":suit_equipped,"tank":oxygen_tank}
 	var f := FileAccess.open(folder+"planet_"+str(current_planet)+".json",FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data))
@@ -1037,7 +1049,7 @@ func _open_tech_panel() -> void:
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	layout.add_child(heading)
 	var details := Label.new()
-	details.text = "合金：铜矿石×4 + 铁矿石×2\n电路板：异星水晶×2 + 铜矿石×2\n火箭引擎：合金×3 + 电路板×2 + 铁矿石×4\n燃料电池：煤炭×5 + 铜矿石×3"
+	details.text = "合金：铜矿石×4 + 铁矿石×2\n电路板：异星水晶×2 + 铜矿石×2\n火箭引擎：合金×3 + 电路板×2 + 铁矿石×4\n燃料电池：煤炭×5 + 铜矿石×3\n储能电池：合金×2 + 电路板×1 + 铁矿石×4"
 	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(details)
 	_add_tech_recipe_button(layout,"制造合金 ×2",Callable(self,"_craft_alloy"))
@@ -1048,6 +1060,8 @@ func _open_tech_panel() -> void:
 	_add_tech_recipe_button(layout,"部署供氧站",Callable(self,"_deploy_oxygen_station"))
 	_add_tech_recipe_button(layout,"制造太阳能板",Callable(self,"_craft_solar_panel"))
 	_add_tech_recipe_button(layout,"部署太阳能板",Callable(self,"_deploy_solar_panel"))
+	_add_tech_recipe_button(layout,"制造储能电池",Callable(self,"_craft_battery_bank"))
+	_add_tech_recipe_button(layout,"部署储能电池",Callable(self,"_deploy_battery_bank"))
 	var close := Button.new()
 	close.text = "关闭"
 	close.pressed.connect(func(): tech_panel.queue_free())
@@ -1201,7 +1215,67 @@ func _tick_solar_power(delta: float) -> void:
 		return
 	var daylight := maxf(0.0,sin(day_clock*TAU))
 	if daylight > 0.15:
-		base_energy = minf(100.0,base_energy+float(solar_panels.size())*2.0*daylight*delta)
+		base_energy = minf(_energy_capacity(),base_energy+float(solar_panels.size())*2.0*daylight*delta)
+
+func _energy_capacity() -> float:
+	return 100.0 + float(battery_banks.size()) * 200.0
+
+func _craft_battery_bank() -> void:
+	if inventory_system.consume({18:2,19:1,9:4}):
+		inventory_system.add(26,1)
+		_show_message("工业储能电池制造完成：储能上限 +200")
+	else:
+		_show_message("材料不足：星际合金2、电路板1、铁矿石4")
+
+func _deploy_battery_bank() -> void:
+	if inventory_system.count(26) <= 0:
+		_show_message("先制造工业储能电池")
+		return
+	var bx := clampi(roundi(player.position.x)+1,1,WORLD_SIZE-2)
+	var bz := clampi(roundi(player.position.z),1,WORLD_SIZE-2)
+	var pos := Vector3(bx,_terrain_height(bx,bz)+1,bz)
+	var bank := _create_battery_bank(pos)
+	battery_banks.append(bank)
+	inventory_system.consume({26:1})
+	_show_message("储能电池已部署：容量增加200")
+	_save_world()
+
+func _create_battery_bank(pos: Vector3) -> Node3D:
+	var root := Node3D.new()
+	root.name = "IndustrialBattery"
+	root.position = pos
+	var shell := MeshInstance3D.new()
+	var shell_mesh := BoxMesh.new()
+	shell_mesh.size = Vector3(1.2,1.8,1.0)
+	shell.mesh = shell_mesh
+	shell.position.y = 0.9
+	shell.material_override = _make_rocket_material(Color(0.22,0.28,0.34),0.28,Color(0.04,0.08,0.12))
+	root.add_child(shell)
+	for y in range(3):
+		var cell := MeshInstance3D.new()
+		var cell_mesh := BoxMesh.new()
+		cell_mesh.size = Vector3(0.72,0.28,0.08)
+		cell.mesh = cell_mesh
+		cell.position = Vector3(0,0.42+float(y)*0.46,-0.54)
+		cell.material_override = _make_rocket_material(Color(0.12,0.72,0.95),0.12,Color(0.02,0.35,0.85))
+		root.add_child(cell)
+	var lamp := OmniLight3D.new()
+	lamp.position = Vector3(0,1.65,-0.58)
+	lamp.light_color = Color(0.12,0.65,1.0)
+	lamp.light_energy = 0.55
+	lamp.omni_range = 3.0
+	root.add_child(lamp)
+	add_child(root)
+	return root
+
+func _restore_battery_banks(saved_positions: Array) -> void:
+	for bank in battery_banks:
+		if is_instance_valid(bank):
+			bank.queue_free()
+	battery_banks.clear()
+	for row in saved_positions:
+		if row is Array and row.size() >= 3:
+			battery_banks.append(_create_battery_bank(Vector3(float(row[0]),float(row[1]),float(row[2]))))
 
 func _restore_solar_panels(saved_positions: Array) -> void:
 	for panel in solar_panels:
@@ -1250,11 +1324,15 @@ func _save_world() -> void:
 	for panel in solar_panels:
 		if is_instance_valid(panel):
 			panel_data.append([panel.position.x,panel.position.y,panel.position.z])
+	var battery_data: Array = []
+	for bank in battery_banks:
+		if is_instance_valid(bank):
+			battery_data.append([bank.position.x,bank.position.y,bank.position.z])
 	var station_data: Array = []
 	for station in oxygen_stations:
 		if is_instance_valid(station):
 			station_data.append([station.position.x,station.position.y,station.position.z])
-	var data := {"solar_panels":panel_data,"base_energy":base_energy,"oxygen_stations":station_data,"blocks":block_data,"inventory":inventory_system.to_data(),"player":[player.position.x,player.position.y,player.position.z,player.rotation.y,camera.rotation.x],"day_clock":day_clock,"planet":current_planet,"oxygen":survival_system.oxygen,"health":survival_system.health,"hunger":survival_system.hunger,"suit":suit_equipped,"tank":oxygen_tank}
+	var data := {"solar_panels":panel_data,"battery_banks":battery_data,"base_energy":base_energy,"oxygen_stations":station_data,"blocks":block_data,"inventory":inventory_system.to_data(),"player":[player.position.x,player.position.y,player.position.z,player.rotation.y,camera.rotation.x],"day_clock":day_clock,"planet":current_planet,"oxygen":survival_system.oxygen,"health":survival_system.health,"hunger":survival_system.hunger,"suit":suit_equipped,"tank":oxygen_tank}
 	var file := FileAccess.open("user://block_world_save.json",FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(data))
