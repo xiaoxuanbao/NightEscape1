@@ -1,6 +1,7 @@
 extends Node3D
 
 const InventorySystemScript = preload("res://scripts/systems/inventory_system.gd")
+const SurvivalSystemScript = preload("res://scripts/systems/survival_system.gd")
 
 const WORLD_SIZE := 40
 const MAX_HEIGHT := 14
@@ -20,6 +21,7 @@ const BLOCKS := {
 const HOTBAR := [1,2,3,4,7,6]
 var blocks: Dictionary = {}
 var inventory_system
+var survival_system
 var selected_slot := 0
 var player: CharacterBody3D
 var camera: Camera3D
@@ -64,6 +66,9 @@ func _ready() -> void:
 	inventory_system = InventorySystemScript.new()
 	inventory_system.name = "InventorySystem"
 	add_child(inventory_system)
+	survival_system = SurvivalSystemScript.new()
+	survival_system.name = "SurvivalSystem"
+	add_child(survival_system)
 	_create_player()
 	if not _load_world():
 		_generate_world()
@@ -389,12 +394,11 @@ func _physics_process(delta: float) -> void:
 			player.velocity.y = 7.5
 	jump_requested = false
 	player.move_and_slide()
-	if current_planet != 0 and not (suit_equipped and oxygen_tank):
-		oxygen_level = maxf(0.0,oxygen_level-delta*5.0)
-		if oxygen_level <= 0.0:
-			player.velocity.y = -2.0
-	else:
-		oxygen_level = minf(100.0,oxygen_level+delta*2.5)
+	var breathable := current_planet == 0 or (suit_equipped and oxygen_tank)
+	survival_system.tick(delta, breathable)
+	oxygen_level = survival_system.oxygen
+	if survival_system.health <= 0.0:
+		_survival_death()
 
 func _process(delta: float) -> void:
 	if is_paused:
@@ -414,8 +418,8 @@ func _process(delta: float) -> void:
 
 func _update_hud() -> void:
 	var phase := "白天" if sun.light_energy > 0.65 else "夜晚"
-	info_label.text = "%s  |  %s  |  生命 ♥♥♥♥♥" % [planet_defs[current_planet]["name"],phase]
-	oxygen_hud.text = "氧气 %d%%  | 宇航服：%s" % [int(oxygen_level), "完整" if suit_equipped and oxygen_tank else "未完整"]
+	info_label.text = "%s  |  %s  |  生命 %s  |  饥饿 %s" % [planet_defs[current_planet]["name"],phase,_bar(survival_system.health),_bar(survival_system.hunger)]
+	oxygen_hud.text = "氧气 %d%%  | 宇航服：%s" % [int(survival_system.oxygen), "完整" if suit_equipped and oxygen_tank else "未完整"]
 	var pieces: Array[String] = []
 	for id in HOTBAR:
 		pieces.append("%s:%d" % [BLOCKS[id]["icon"],inventory_system.count(id)])
@@ -424,6 +428,21 @@ func _update_hud() -> void:
 	pieces.append("钻:%d" % inventory_system.count(10))
 	inventory_label.text = "背包  "+ "   ".join(pieces)
 
+
+
+func _bar(value: float) -> String:
+	var filled := clampi(int(round(value / 4.0)), 0, 5)
+	return "■".repeat(filled) + "□".repeat(5-filled)
+
+func _survival_death() -> void:
+	survival_system.health = 20.0
+	survival_system.hunger = 12.0
+	survival_system.oxygen = 100.0
+	oxygen_level = 100.0
+	player.velocity = Vector3.ZERO
+	player.position = Vector3(20, _terrain_height(20,20)+3, 20)
+	_show_message("你已倒下，返回本星球安全区域")
+	_save_world()
 
 func _planet_block_color(id: int) -> Color:
 	var base: Color = BLOCKS[id]["color"]
@@ -562,6 +581,7 @@ func _load_planet_world() -> bool:
 		player.position = Vector3(float(p[0]),float(p[1]),float(p[2]))
 	day_clock = float(parsed.get("day_clock",0.22))
 	oxygen_level = float(parsed.get("oxygen",100.0))
+	survival_system.load_data({"oxygen":oxygen_level,"health":float(parsed.get("health",20.0)),"hunger":float(parsed.get("hunger",20.0))})
 	suit_equipped = bool(parsed.get("suit",false))
 	oxygen_tank = bool(parsed.get("tank",false))
 	return true
@@ -572,7 +592,7 @@ func _save_planet_world() -> void:
 	var rows: Array = []
 	for p in blocks:
 		rows.append([p.x,p.y,p.z,blocks[p]])
-	var data := {"blocks":rows,"inventory":inventory_system.to_data(),"player":[player.position.x,player.position.y,player.position.z],"day_clock":day_clock,"planet":current_planet,"oxygen":oxygen_level,"suit":suit_equipped,"tank":oxygen_tank}
+	var data := {"blocks":rows,"inventory":inventory_system.to_data(),"player":[player.position.x,player.position.y,player.position.z],"day_clock":day_clock,"planet":current_planet,"oxygen":survival_system.oxygen,"health":survival_system.health,"hunger":survival_system.hunger,"suit":suit_equipped,"tank":oxygen_tank}
 	var f := FileAccess.open(folder+"planet_"+str(current_planet)+".json",FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data))
@@ -659,7 +679,7 @@ func _save_world() -> void:
 	var block_data: Array = []
 	for p in blocks:
 		block_data.append([p.x,p.y,p.z,blocks[p]])
-	var data := {"blocks":block_data,"inventory":inventory,"player":[player.position.x,player.position.y,player.position.z,player.rotation.y,camera.rotation.x],"day_clock":day_clock}
+	var data := {"blocks":block_data,"inventory":inventory_system.to_data(),"player":[player.position.x,player.position.y,player.position.z,player.rotation.y,camera.rotation.x],"day_clock":day_clock,"planet":current_planet,"oxygen":survival_system.oxygen,"health":survival_system.health,"hunger":survival_system.hunger,"suit":suit_equipped,"tank":oxygen_tank}
 	var file := FileAccess.open("user://block_world_save.json",FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(data))
@@ -687,6 +707,7 @@ func _load_world() -> bool:
 	day_clock = float(parsed.get("day_clock",0.22))
 	current_planet = clampi(int(parsed.get("planet",0)),0,planet_defs.size()-1)
 	oxygen_level = float(parsed.get("oxygen",100.0))
+	survival_system.load_data({"oxygen":oxygen_level,"health":float(parsed.get("health",20.0)),"hunger":float(parsed.get("hunger",20.0))})
 	suit_equipped = bool(parsed.get("suit",false))
 	oxygen_tank = bool(parsed.get("tank",false))
 	return true
