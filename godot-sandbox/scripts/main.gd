@@ -40,6 +40,17 @@ var save_timer := 0.0
 var hud_timer := 0.0
 var game_started := false
 
+var current_planet := 0
+var planet_panel: Panel
+var planet_defs := [
+	{"name":"地球","gravity":22.0,"sky":Color(0.16,0.36,0.66),"grass":Color(0.30,0.56,0.24),"stone":Color(0.48,0.51,0.54),"height":1.0,"day":420.0},
+	{"name":"月球","gravity":3.6,"sky":Color(0.025,0.03,0.07),"grass":Color(0.48,0.48,0.50),"stone":Color(0.34,0.35,0.39),"height":0.65,"day":300.0},
+	{"name":"火星","gravity":8.2,"sky":Color(0.30,0.10,0.07),"grass":Color(0.65,0.25,0.12),"stone":Color(0.48,0.25,0.20),"height":1.35,"day":380.0},
+	{"name":"金星","gravity":8.9,"sky":Color(0.55,0.30,0.10),"grass":Color(0.72,0.48,0.20),"stone":Color(0.56,0.37,0.22),"height":1.1,"day":520.0},
+	{"name":"冰封星","gravity":11.0,"sky":Color(0.10,0.28,0.42),"grass":Color(0.65,0.82,0.88),"stone":Color(0.38,0.55,0.66),"height":1.5,"day":460.0},
+	{"name":"异星丛林","gravity":15.0,"sky":Color(0.12,0.30,0.22),"grass":Color(0.20,0.58,0.35),"stone":Color(0.38,0.32,0.50),"height":1.8,"day":340.0}
+]
+
 func _ready() -> void:
 	_setup_input()
 	_build_environment()
@@ -77,8 +88,8 @@ func _build_environment() -> void:
 	environment.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.16,0.36,0.66)
-	sky_material.sky_horizon_color = Color(0.63,0.78,0.91)
+	sky_material.sky_top_color = planet_defs[current_planet]["sky"]
+	sky_material.sky_horizon_color = planet_defs[current_planet]["sky"].lightened(0.35)
 	sky_material.ground_bottom_color = Color(0.12,0.15,0.12)
 	sky_material.ground_horizon_color = Color(0.48,0.55,0.43)
 	sky.sky_material = sky_material
@@ -119,6 +130,7 @@ func _generate_world() -> void:
 	blocks.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261226
+	rng.seed = 20261226 + current_planet * 9187
 	for x in range(WORLD_SIZE):
 		for z in range(WORLD_SIZE):
 			var h := _terrain_height(x,z)
@@ -157,8 +169,9 @@ func _generate_world() -> void:
 	player.position = Vector3(20,_terrain_height(20,20)+2,20)
 
 func _terrain_height(x: int,z: int) -> int:
-	var wave := sin(float(x)*0.22)*1.5 + cos(float(z)*0.19)*1.35 + sin(float(x+z)*0.11)*1.0
-	return clampi(5+int(round(wave)),3,9)
+	var scale: float = planet_defs[current_planet]["height"]
+	var wave := (sin(float(x)*0.22)*1.5 + cos(float(z)*0.19)*1.35 + sin(float(x+z)*0.11)*1.0) * scale
+	return clampi(5+int(round(wave)),3,11)
 
 func _make_tree(base: Vector3i,rng: RandomNumberGenerator) -> void:
 	var trunk_height := rng.randi_range(3,5)
@@ -196,7 +209,7 @@ func _rebuild_world_mesh() -> void:
 	]
 	for block_position in blocks:
 		var block_id: int = blocks[block_position]
-		var base_color: Color = BLOCKS[block_id]["color"]
+		var base_color: Color = _planet_block_color(block_id)
 		for face in faces:
 			if blocks.has(block_position+face["n"]):
 				continue
@@ -269,6 +282,7 @@ func _build_hud() -> void:
 	_add_button(root,"挖掘",Vector2(-170,-260),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_mine"))
 	_add_button(root,"放置",Vector2(-88,-260),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_place"))
 	_add_button(root,"合成",Vector2(-252,-180),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_craft"))
+	_add_button(root,"星际火箭",Vector2(-105,70),Vector2(100,48),Control.PRESET_TOP_RIGHT,Callable(self,"_open_planet_panel"))
 	_add_button(root,"暂停",Vector2(-18,14),Vector2(70,48),Control.PRESET_TOP_RIGHT,Callable(self,"_toggle_pause"))
 	var hotbar := HBoxContainer.new()
 	hotbar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -341,11 +355,12 @@ func _physics_process(delta: float) -> void:
 	var keyboard := Vector2(Input.get_action_strength("move_right")-Input.get_action_strength("move_left"),Input.get_action_strength("move_back")-Input.get_action_strength("move_forward"))
 	var input_dir := (keyboard+stick_vector).limit_length(1.0)
 	var direction := (player.transform.basis*Vector3(input_dir.x,0,input_dir.y)).normalized()
+	var gravity: float = planet_defs[current_planet]["gravity"]
 	var speed := 6.2 if Input.is_action_pressed("run") else 4.5
 	player.velocity.x = direction.x*speed
 	player.velocity.z = direction.z*speed
 	if not player.is_on_floor():
-		player.velocity.y -= 22.0*delta
+		player.velocity.y -= gravity*delta
 	else:
 		player.velocity.y = 0.0
 		if jump_requested or Input.is_action_just_pressed("jump"):
@@ -357,7 +372,7 @@ func _process(delta: float) -> void:
 	if is_paused:
 		return
 	elapsed += delta
-	day_clock = fposmod(day_clock+delta/420.0,1.0)
+	day_clock = fposmod(day_clock+delta/float(planet_defs[current_planet]["day"]),1.0)
 	sun.rotation_degrees.x = -90.0+day_clock*360.0
 	sun.light_energy = 0.12+maxf(0.0,sin(day_clock*TAU))*1.2
 	save_timer += delta
@@ -371,7 +386,7 @@ func _process(delta: float) -> void:
 
 func _update_hud() -> void:
 	var phase := "白天" if sun.light_energy > 0.65 else "夜晚"
-	info_label.text = "方块世界  |  %s  |  生命 ♥♥♥♥♥" % phase
+	info_label.text = "%s  |  %s  |  生命 ♥♥♥♥♥" % [planet_defs[current_planet]["name"],phase]
 	var pieces: Array[String] = []
 	for id in HOTBAR:
 		pieces.append("%s:%d" % [BLOCKS[id]["icon"],inventory.get(id,0)])
@@ -379,6 +394,78 @@ func _update_hud() -> void:
 	pieces.append("铁:%d" % inventory.get(9,0))
 	pieces.append("钻:%d" % inventory.get(10,0))
 	inventory_label.text = "背包  "+ "   ".join(pieces)
+
+
+func _planet_block_color(id: int) -> Color:
+	var base: Color = BLOCKS[id]["color"]
+	if id == 1 or id == 6:
+		return planet_defs[current_planet]["grass"]
+	if id == 3 or id == 8 or id == 9 or id == 10:
+		return planet_defs[current_planet]["stone"]
+	return base
+
+func _open_planet_panel() -> void:
+	if is_instance_valid(planet_panel):
+		planet_panel.queue_free()
+	planet_panel = Panel.new()
+	planet_panel.set_anchors_preset(Control.PRESET_CENTER)
+	planet_panel.position = Vector2(-155,-190)
+	planet_panel.size = Vector2(310,380)
+	hud.add_child(planet_panel)
+	var layout := VBoxContainer.new()
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.add_theme_constant_override("separation",7)
+	planet_panel.add_child(layout)
+	var heading := Label.new()
+	heading.text = "星际航行 · 选择目的地"
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layout.add_child(heading)
+	var note := Label.new()
+	note.text = "火箭燃料：煤炭 ×3 + 铁锭 ×2"
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layout.add_child(note)
+	for i in range(planet_defs.size()):
+		var b := Button.new()
+		b.text = str(planet_defs[i]["name"])+"  | 重力 "+str(planet_defs[i]["gravity"])
+		b.disabled = i == current_planet
+		b.pressed.connect(_launch_to_planet.bind(i))
+		layout.add_child(b)
+	var close := Button.new()
+	close.text = "关闭"
+	close.pressed.connect(func(): planet_panel.queue_free())
+	layout.add_child(close)
+
+func _launch_to_planet(destination: int) -> void:
+	if destination == current_planet:
+		return
+	if inventory.get(8,0) < 3 or inventory.get(9,0) < 2:
+		_show_message("燃料不足：需要煤炭3、铁矿石2")
+		return
+	inventory[8] -= 3
+	inventory[9] -= 2
+	_save_planet_world()
+	current_planet = destination
+	_build_environment()
+	blocks.clear()
+	_generate_world()
+	_rebuild_world_mesh()
+	day_clock = 0.22
+	player.velocity = Vector3.ZERO
+	if is_instance_valid(planet_panel):
+		planet_panel.queue_free()
+	_show_message("火箭着陆："+str(planet_defs[current_planet]["name"]))
+	_update_hud()
+
+func _save_planet_world() -> void:
+	var folder := "user://planets/"
+	DirAccess.make_dir_recursive_absolute("user://planets")
+	var rows: Array = []
+	for p in blocks:
+		rows.append([p.x,p.y,p.z,blocks[p]])
+	var data := {"blocks":rows,"inventory":inventory,"player":[player.position.x,player.position.y,player.position.z],"day_clock":day_clock,"planet":current_planet}
+	var f := FileAccess.open(folder+"planet_"+str(current_planet)+".json",FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(data))
 
 func _show_message(text: String) -> void:
 	message_label.text = text
@@ -487,6 +574,7 @@ func _load_world() -> bool:
 		player.rotation.y = float(p[3])
 		camera.rotation.x = float(p[4])
 	day_clock = float(parsed.get("day_clock",0.22))
+	current_planet = clampi(int(parsed.get("planet",0)),0,planet_defs.size()-1)
 	return true
 
 func _notification(what: int) -> void:
