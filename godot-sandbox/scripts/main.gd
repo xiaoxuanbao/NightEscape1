@@ -484,7 +484,7 @@ func _load_planet_world() -> bool:
 
 func _save_planet_world() -> void:
 	var folder := "user://planets/"
-	DirAccess.make_dir_recursive_absolute("user://planets")
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://planets"))
 	var rows: Array = []
 	for p in blocks:
 		rows.append([p.x,p.y,p.z,blocks[p]])
