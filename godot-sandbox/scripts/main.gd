@@ -22,6 +22,7 @@ var selected_slot := 0
 var player: CharacterBody3D
 var camera: Camera3D
 var sun: DirectionalLight3D
+var world_environment: WorldEnvironment
 var world_mesh: MeshInstance3D
 var world_body: StaticBody3D
 var hud: CanvasLayer
@@ -83,7 +84,12 @@ func _add_key(action: String, code: Key) -> void:
 	InputMap.action_add_event(action, event)
 
 func _build_environment() -> void:
-	var environment_node := WorldEnvironment.new()
+	if is_instance_valid(world_environment):
+		world_environment.queue_free()
+	if is_instance_valid(sun):
+		sun.queue_free()
+	world_environment = WorldEnvironment.new()
+	var environment_node := world_environment
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
@@ -447,7 +453,8 @@ func _launch_to_planet(destination: int) -> void:
 	current_planet = destination
 	_build_environment()
 	blocks.clear()
-	_generate_world()
+	if not _load_planet_world():
+		_generate_world()
 	_rebuild_world_mesh()
 	day_clock = 0.22
 	player.velocity = Vector3.ZERO
@@ -455,6 +462,25 @@ func _launch_to_planet(destination: int) -> void:
 		planet_panel.queue_free()
 	_show_message("火箭着陆："+str(planet_defs[current_planet]["name"]))
 	_update_hud()
+
+func _load_planet_world() -> bool:
+	var path := "user://planets/planet_"+str(current_planet)+".json"
+	if not FileAccess.file_exists(path):
+		return false
+	var f := FileAccess.open(path,FileAccess.READ)
+	if f == null:
+		return false
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	if not parsed is Dictionary or not parsed.has("blocks"):
+		return false
+	blocks.clear()
+	for row in parsed["blocks"]:
+		blocks[Vector3i(int(row[0]),int(row[1]),int(row[2]))] = int(row[3])
+	if parsed.has("player") and parsed["player"].size() >= 3:
+		var p: Array = parsed["player"]
+		player.position = Vector3(float(p[0]),float(p[1]),float(p[2]))
+	day_clock = float(parsed.get("day_clock",0.22))
+	return true
 
 func _save_planet_world() -> void:
 	var folder := "user://planets/"
@@ -545,6 +571,7 @@ func _resume() -> void:
 	_show_message("继续探索")
 
 func _save_world() -> void:
+	_save_planet_world()
 	var block_data: Array = []
 	for p in blocks:
 		block_data.append([p.x,p.y,p.z,blocks[p]])
