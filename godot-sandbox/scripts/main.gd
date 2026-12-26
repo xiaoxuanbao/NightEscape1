@@ -271,7 +271,7 @@ func _add_button(parent: Control,text: String,offset: Vector2,size: Vector2,pres
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
-		var p := event.position
+		var p: Vector2 = event.position
 		if event.pressed:
 			if p.x < 190 and p.y > get_viewport().get_visible_rect().size.y-190:
 				stick_pointer = event.index
@@ -413,7 +413,12 @@ func _toggle_pause() -> void:
 
 func _resume() -> void:
 	is_paused = false
-	_toggle_pause() if false else null
+	for child in hud.get_children():
+		if child is Control:
+			for item in child.get_children():
+				if item is Button and item.text in ["继续","保存并返回"]:
+					item.visible = false
+	_show_message("继续探索")
 
 func _save_world() -> void:
 	var block_data: Array = []
