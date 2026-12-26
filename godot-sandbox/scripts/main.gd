@@ -10,11 +10,14 @@ const BLOCKS := {
 	4: {"name":"原木","color":Color(0.48,0.31,0.16),"icon":"木"},
 	5: {"name":"树叶","color":Color(0.17,0.40,0.18),"icon":"叶"},
 	6: {"name":"沙子","color":Color(0.78,0.70,0.48),"icon":"沙"},
-	7: {"name":"木板","color":Color(0.66,0.46,0.25),"icon":"板"}
+	7: {"name":"木板","color":Color(0.66,0.46,0.25),"icon":"板"},
+	8: {"name":"煤矿石","color":Color(0.16,0.17,0.19),"icon":"煤"},
+	9: {"name":"铁矿石","color":Color(0.69,0.48,0.34),"icon":"铁"},
+	10: {"name":"钻石矿石","color":Color(0.20,0.83,0.82),"icon":"钻"}
 }
 const HOTBAR := [1,2,3,4,7,6]
 var blocks: Dictionary = {}
-var inventory: Dictionary = {1:0,2:0,3:0,4:0,5:0,6:0,7:0}
+var inventory: Dictionary = {1:0,2:0,3:0,4:0,5:0,6:0,7:0,8:0,9:0,10:0}
 var selected_slot := 0
 var player: CharacterBody3D
 var camera: Camera3D
@@ -125,9 +128,32 @@ func _generate_world() -> void:
 					block_id = 6 if h <= 3 else 1
 				elif y >= h-3:
 					block_id = 6 if h <= 3 else 2
+				elif y <= h-2:
+					var ore_roll := rng.randf()
+					if y <= 2 and ore_roll < 0.006:
+						block_id = 10
+					elif ore_roll < 0.025:
+						block_id = 9
+					elif ore_roll < 0.075:
+						block_id = 8
 				blocks[Vector3i(x,y,z)] = block_id
 			if rng.randf() > 0.982 and h > 4 and Vector2(x-20,z-20).length() > 5:
 				_make_tree(Vector3i(x,h+1,z),rng)
+	# 地下随机挖出洞室，并用短隧道连接，形成可探索的矿洞空间
+	for cave_index in range(18):
+		var cx := rng.randi_range(3,WORLD_SIZE-4)
+		var cz := rng.randi_range(3,WORLD_SIZE-4)
+		var cy := rng.randi_range(1,3)
+		var radius := rng.randf_range(1.8,3.2)
+		for step in range(7):
+			var center := Vector3i(cx+step-3,cy+rng.randi_range(-1,1),cz+rng.randi_range(-1,1))
+			for ox in range(-4,5):
+				for oy in range(-3,4):
+					for oz in range(-4,5):
+						var cave_pos := center+Vector3i(ox,oy,oz)
+						if Vector3(ox,oy,oz).length() <= radius and cave_pos.y >= 1 and cave_pos.y < _terrain_height(cave_pos.x,cave_pos.z)-1:
+							if blocks.get(cave_pos,0) == 3:
+								blocks.erase(cave_pos)
 	player.position = Vector3(20,_terrain_height(20,20)+2,20)
 
 func _terrain_height(x: int,z: int) -> int:
@@ -349,6 +375,9 @@ func _update_hud() -> void:
 	var pieces: Array[String] = []
 	for id in HOTBAR:
 		pieces.append("%s:%d" % [BLOCKS[id]["icon"],inventory.get(id,0)])
+	pieces.append("煤:%d" % inventory.get(8,0))
+	pieces.append("铁:%d" % inventory.get(9,0))
+	pieces.append("钻:%d" % inventory.get(10,0))
 	inventory_label.text = "背包  "+ "   ".join(pieces)
 
 func _show_message(text: String) -> void:
