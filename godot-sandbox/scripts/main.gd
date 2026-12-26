@@ -52,6 +52,8 @@ var is_paused := false
 var save_timer := 0.0
 var hud_timer := 0.0
 var game_started := false
+var rocket_in_flight := false
+var rocket_node: Node3D
 
 var current_planet := 0
 var planet_panel: Panel
@@ -618,13 +620,107 @@ func _open_planet_panel() -> void:
 	layout.add_child(close)
 
 func _launch_to_planet(destination: int) -> void:
-	if destination == current_planet:
+	if destination == current_planet or rocket_in_flight:
 		return
 	if inventory_system.count(8) < 3 or inventory_system.count(9) < 2:
 		_show_message("燃料不足：需要煤炭3、铁矿石2")
 		return
 	inventory_system.consume({8:3,9:2})
 	_save_planet_world()
+	if is_instance_valid(planet_panel):
+		planet_panel.queue_free()
+	_start_rocket_launch(destination)
+
+func _make_rocket_material(color: Color, metallic: float = 0.0, emission: Color = Color.BLACK) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.metallic = metallic
+	material.roughness = 0.32
+	if emission != Color.BLACK:
+		material.emission_enabled = true
+		material.emission = emission
+		material.emission_energy_multiplier = 2.0
+	return material
+
+func _start_rocket_launch(destination: int) -> void:
+	rocket_in_flight = true
+	player.velocity = Vector3.ZERO
+	var forward := -player.global_transform.basis.z.normalized()
+	var launch_position := player.global_position + forward * 3.5
+	launch_position.y = maxf(launch_position.y, float(_terrain_height(int(player.position.x), int(player.position.z))) + 1.0)
+	rocket_node = Node3D.new()
+	rocket_node.name = "PlayerRocket"
+	rocket_node.position = launch_position
+	add_child(rocket_node)
+
+	var body := MeshInstance3D.new()
+	var body_mesh := CylinderMesh.new()
+	body_mesh.top_radius = 0.48
+	body_mesh.bottom_radius = 0.58
+	body_mesh.height = 4.2
+	body.mesh = body_mesh
+	body.material_override = _make_rocket_material(Color(0.78,0.82,0.88),0.72)
+	rocket_node.add_child(body)
+
+	var nose := MeshInstance3D.new()
+	var nose_mesh := CylinderMesh.new()
+	nose_mesh.top_radius = 0.0
+	nose_mesh.bottom_radius = 0.49
+	nose_mesh.height = 1.35
+	nose.mesh = nose_mesh
+	nose.position.y = 2.72
+	nose.material_override = _make_rocket_material(Color(0.82,0.18,0.12),0.35)
+	rocket_node.add_child(nose)
+
+	var window := MeshInstance3D.new()
+	var window_mesh := SphereMesh.new()
+	window_mesh.radius = 0.22
+	window_mesh.height = 0.44
+	window.mesh = window_mesh
+	window.position = Vector3(0,0.85,0.49)
+	window.material_override = _make_rocket_material(Color(0.12,0.68,0.95),0.65)
+	rocket_node.add_child(window)
+
+	for fin_index in range(4):
+		var fin := MeshInstance3D.new()
+		var fin_mesh := BoxMesh.new()
+		fin_mesh.size = Vector3(0.12,1.05,0.95)
+		fin.mesh = fin_mesh
+		fin.position = Vector3(0,-1.35,0.52)
+		fin.rotation.y = float(fin_index) * PI * 0.5
+		fin.material_override = _make_rocket_material(Color(0.72,0.16,0.12),0.45)
+		rocket_node.add_child(fin)
+
+	var flame := MeshInstance3D.new()
+	flame.name = "EngineFlame"
+	var flame_mesh := CylinderMesh.new()
+	flame_mesh.top_radius = 0.12
+	flame_mesh.bottom_radius = 0.42
+	flame_mesh.height = 1.65
+	flame.mesh = flame_mesh
+	flame.position.y = -2.75
+	flame.material_override = _make_rocket_material(Color(1.0,0.48,0.08),0.0,Color(1.0,0.25,0.025))
+	rocket_node.add_child(flame)
+
+	var engine_light := OmniLight3D.new()
+	engine_light.position.y = -2.7
+	engine_light.light_color = Color(1.0,0.42,0.12)
+	engine_light.light_energy = 3.5
+	engine_light.omni_range = 9.0
+	rocket_node.add_child(engine_light)
+
+	_show_message("点火成功！火箭正在升空……")
+	var tween := create_tween()
+	tween.set_trans(Tween.TRANS_QUAD)
+	tween.set_ease(Tween.EASE_IN)
+	tween.tween_property(rocket_node,"position:y",rocket_node.position.y+55.0,4.5)
+	await tween.finished
+	if is_instance_valid(rocket_node):
+		rocket_node.queue_free()
+	rocket_node = null
+	_finish_rocket_flight(destination)
+
+func _finish_rocket_flight(destination: int) -> void:
 	current_planet = destination
 	_build_environment()
 	blocks.clear()
@@ -633,9 +729,8 @@ func _launch_to_planet(destination: int) -> void:
 	_rebuild_world_mesh()
 	day_clock = 0.22
 	player.velocity = Vector3.ZERO
-	if is_instance_valid(planet_panel):
-		planet_panel.queue_free()
-	_show_message("火箭着陆："+str(planet_defs[current_planet]["name"]))
+	rocket_in_flight = false
+	_show_message("成功着陆："+str(planet_defs[current_planet]["name"]))
 	_update_hud()
 
 func _load_planet_world() -> bool:
