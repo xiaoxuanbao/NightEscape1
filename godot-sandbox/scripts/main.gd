@@ -54,6 +54,7 @@ var hud_timer := 0.0
 var game_started := false
 var rocket_in_flight := false
 var rocket_node: Node3D
+var rocket_pad: Node3D
 
 var current_planet := 0
 var planet_panel: Panel
@@ -648,6 +649,42 @@ func _start_rocket_launch(destination: int) -> void:
 	var forward := -player.global_transform.basis.z.normalized()
 	var launch_position := player.global_position + forward * 3.5
 	launch_position.y = maxf(launch_position.y, float(_terrain_height(int(player.position.x), int(player.position.z))) + 1.0)
+	rocket_pad = Node3D.new()
+	rocket_pad.name = "RocketLaunchPad"
+	rocket_pad.position = launch_position
+	add_child(rocket_pad)
+	var platform := MeshInstance3D.new()
+	var platform_mesh := CylinderMesh.new()
+	platform_mesh.top_radius = 2.7
+	platform_mesh.bottom_radius = 2.9
+	platform_mesh.height = 0.38
+	platform.mesh = platform_mesh
+	platform.position.y = -2.35
+	platform.material_override = _make_rocket_material(Color(0.20,0.24,0.29),0.78)
+	rocket_pad.add_child(platform)
+	for tower_index in range(4):
+		var angle := float(tower_index) * PI * 0.5
+		var tower := MeshInstance3D.new()
+		var tower_mesh := BoxMesh.new()
+		tower_mesh.size = Vector3(0.22,4.8,0.22)
+		tower.mesh = tower_mesh
+		tower.position = Vector3(cos(angle)*1.75,0.0,sin(angle)*1.75)
+		tower.material_override = _make_rocket_material(Color(0.36,0.40,0.45),0.72)
+		rocket_pad.add_child(tower)
+		var warning_light := OmniLight3D.new()
+		warning_light.position = tower.position + Vector3(0,2.35,0)
+		warning_light.light_color = Color(1.0,0.32,0.08)
+		warning_light.light_energy = 1.1
+		warning_light.omni_range = 3.0
+		rocket_pad.add_child(warning_light)
+	var gantry := MeshInstance3D.new()
+	var gantry_mesh := BoxMesh.new()
+	gantry_mesh.size = Vector3(3.8,0.2,0.2)
+	gantry.mesh = gantry_mesh
+	gantry.position = Vector3(0,1.2,-1.75)
+	gantry.material_override = _make_rocket_material(Color(0.58,0.61,0.66),0.7)
+	rocket_pad.add_child(gantry)
+
 	rocket_node = Node3D.new()
 	rocket_node.name = "PlayerRocket"
 	rocket_node.position = launch_position
@@ -718,6 +755,9 @@ func _start_rocket_launch(destination: int) -> void:
 	if is_instance_valid(rocket_node):
 		rocket_node.queue_free()
 	rocket_node = null
+	if is_instance_valid(rocket_pad):
+		rocket_pad.queue_free()
+	rocket_pad = null
 	_finish_rocket_flight(destination)
 
 func _finish_rocket_flight(destination: int) -> void:
