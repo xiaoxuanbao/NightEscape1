@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#111018"><title>第五人格藏宝阁估价</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111018;color:#f4f0f7;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;padding:20px 16px 40px}
+.hero{padding:22px 18px;border:1px solid #42344c;border-radius:20px;background:linear-gradient(140deg,#30213b,#17151f 72%);box-shadow:0 12px 35px #0005}
+.kicker{font-size:11px;letter-spacing:3px;color:#d6a9ef}.hero h1{font-size:25px;margin:9px 0 6px}.hero p{font-size:12px;color:#c1b6c9;line-height:1.6;margin:0}
+.section{margin-top:20px;padding:17px 15px;background:#1c1923;border:1px solid #342c3c;border-radius:16px}.section h2{font-size:15px;margin:0 0 14px}.muted{color:#9e93a7;font-size:11px}
+label{display:block;font-size:12px;color:#c8bdcf;margin:11px 0 6px}input,select{width:100%;background:#100e15;border:1px solid #40364a;border-radius:10px;color:#fff;padding:12px;font-size:14px;outline:none}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.skinrow{display:grid;grid-template-columns:1fr 95px 62px;gap:7px;align-items:center;margin:9px 0}.skinrow input,.skinrow select{padding:10px 7px;font-size:12px}.skinrow button{border:0;background:#38263f;color:#dcb8f0;border-radius:9px;padding:10px 0;font-size:12px}
+button.primary{width:100%;border:0;border-radius:13px;padding:15px;background:linear-gradient(100deg,#9d65ba,#70428f);color:white;font-weight:700;font-size:15px;margin-top:15px}
+.result{display:none;text-align:center;padding:20px 12px;background:linear-gradient(145deg,#34223f,#1b1722);border:1px solid #705084;border-radius:17px;margin-top:16px}
+.price{font-size:34px;font-weight:800;color:#edc7ff;margin:8px 0}.breakdown{display:flex;justify-content:space-between;border-top:1px solid #44364c;padding:10px 2px;font-size:12px;color:#c9bdcf}
+.tag{display:inline-block;border:1px solid #78588a;color:#ddb8f0;border-radius:30px;padding:4px 9px;font-size:10px;margin-right:5px}
+.note{font-size:10px;color:#8e8496;line-height:1.7;margin:14px 2px}.counter{font-size:11px;color:#a99db1}
+</style></head><body>
+<div class="hero"><div class="kicker">IDENTITY V · MARKET ESTIMATOR</div><h1>第五人格藏宝阁估价</h1><p>按账号皮肤收藏、稀有度与账号条件，计算一个可调整的市场参考区间。</p><div style="margin-top:13px"><span class="tag">官服参考</span><span class="tag">皮肤清单估值</span><span class="tag">自定义修正</span></div></div>
+<div class="section"><h2>01 · 账号基础信息</h2><div class="grid"><div><label>服务器</label><select id="server"><option>官服</option><option>渠道服</option></select></div><div><label>账号等级</label><input id="level" type="number" min="1" value="50"></div><div><label>历史最高段位</label><select id="rank"><option value="0">未填写 / 不加价</option><option value="20">七阶</option><option value="12">六阶</option><option value="6">五阶</option></select></div><div><label>角色数量</label><input id="chars" type="number" min="0" value="30"></div></div><label>账号其他加分项（元，可填0）</label><input id="extra" type="number" min="0" value="0" placeholder="例如：稀有随身物品、头像框等"></div>
+<div class="section"><h2>02 · 皮肤收藏清单</h2><p class="muted">选择品质与稀有程度。单件估值是模型初始参数，可按实际市场行情调整。</p><div id="skins"></div><button class="primary" style="background:#382b42;margin-top:7px" onclick="addSkin()">＋ 添加一件皮肤</button><div class="counter" id="count">已添加 0 件</div></div>
+<div class="section"><h2>03 · 估价参数</h2><div class="grid"><div><label>常驻 S 皮肤单件参考价</label><input id="s" type="number" value="110"></div><div><label>限定 S 皮肤单件参考价</label><input id="ls" type="number" value="260"></div><div><label>常驻 A 皮肤单件参考价</label><input id="a" type="number" value="22"></div><div><label>限定 A 皮肤单件参考价</label><input id="la" type="number" value="65"></div></div><p class="muted">绝版/联动皮肤会在对应品质基础上增加稀缺系数。</p></div>
+<button class="primary" onclick="estimate()">计算账号参考价</button>
+<div class="result" id="result"><div class="muted">模型估算区间 · 人民币</div><div class="price" id="price">¥0–¥0</div><div class="muted" id="mid"></div><div style="margin-top:12px;text-align:left" id="details"></div><button class="primary" onclick="shareResult()">复制估价结果</button></div>
+<p class="note">重要说明：本工具为个人估值辅助，不是网易藏宝阁官方工具，不读取或保证实时成交数据。皮肤并非按原价折现；实际价格受账号安全、渠道、角色热度、皮肤稀缺度、市场供需和近期成交影响。请勿向任何人提供账号密码或验证码。</p>
+<script>
+let n=0;
+function addSkin(name='',tier='a',rare='normal'){
+ const id=++n, row=document.createElement('div');row.className='skinrow';row.dataset.id=id;
+ row.innerHTML='<input class="nm" placeholder="皮肤名称（可选）" value="'+name+'"><select class="tier"><option value="s">S</option><option value="a" selected>A</option><option value="b">B</option></select><select class="rare"><option value="normal">常驻</option><option value="limited">限定</option><option value="collab">联动/绝版</option></select>';
+ row.querySelector('.tier').value=tier;row.querySelector('.rare').value=rare;
+ const del=document.createElement('button');del.textContent='删除';del.onclick=()=>{row.remove();updateCount()};row.appendChild(del);document.getElementById('skins').appendChild(row);updateCount();
+}
+function updateCount(){document.getElementById('count').textContent='已添加 '+document.querySelectorAll('.skinrow').length+' 件'}
+function val(id){return Math.max(0,Number(document.getElementById(id).value)||0)}
+function estimate(){
+ let sum=0, rows=[...document.querySelectorAll('.skinrow')], breakdown={s:0,ls:0,a:0,la:0,b:0,rare:0};
+ rows.forEach(r=>{let t=r.querySelector('.tier').value, q=r.querySelector('.rare').value, base=t==='s'?val('s'):t==='a'?val('a'):5;
+ if(t==='s'&&q!=='normal')base=val('ls'); if(t==='a'&&q!=='normal')base=val('la');
+ let factor=q==='collab'?1.85:q==='limited'?1.35:1;
+ let v=base*factor;if(t==='s'&&q==='normal')breakdown.s+=v;else if(t==='s')breakdown.ls+=v;else if(t==='a'&&q==='normal')breakdown.a+=v;else if(t==='a')breakdown.la+=v;else breakdown.b+=v;
+ if(q==='collab')breakdown.rare+=v-base;sum+=v;
+ });
+ let account=val('extra')+Math.min(50,val('level'))*0.4+Math.min(100,val('chars'))*1.2+val('rank');
+ if(document.getElementById('server').value==='渠道服')account*=0.88;
+ sum+=account;
+ let low=Math.round(sum*.62/10)*10, high=Math.round(sum*1.08/10)*10, mid=Math.round(sum*.83/10)*10;
+ document.getElementById('price').textContent='¥'+low.toLocaleString()+' – ¥'+high.toLocaleString();
+ document.getElementById('mid').textContent='建议参考中位值：约 ¥'+mid.toLocaleString()+' · 共 '+rows.length+' 件皮肤';
+ document.getElementById('details').innerHTML=[['S级常驻',breakdown.s],['S级限定/绝版',breakdown.ls],['A级常驻',breakdown.a],['A级限定/绝版',breakdown.la],['B级及其他',breakdown.b],['账号基础修正',account]].map(x=>'<div class="breakdown"><span>'+x[0]+'</span><b>¥'+Math.round(x[1]).toLocaleString()+'</b></div>').join('');
+ document.getElementById('result').style.display='block';document.getElementById('result').scrollIntoView({behavior:'smooth'});
+}
+function shareResult(){let t='第五人格账号估价：'+document.getElementById('price').textContent+'；'+document.getElementById('mid').textContent+'。仅供参考。';if(navigator.clipboard)navigator.clipboard.writeText(t).then(()=>alert('已复制'));else alert(t)}
+addSkin('机械师·心锁','s','limited');addSkin('机械师·蓝晒','a','limited');addSkin('医生·司药','s','limited');
+</script></body></html>
