@@ -55,6 +55,9 @@ var game_started := false
 var rocket_in_flight := false
 var rocket_node: Node3D
 var rocket_pad: Node3D
+var tech_panel: Panel
+var rocket_engine_built := false
+var fuel_cell_built := false
 
 var current_planet := 0
 var planet_panel: Panel
@@ -382,6 +385,7 @@ func _build_hud() -> void:
 	_add_button(root,"进食",Vector2(-252,-260),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_eat_berries"))
 	_add_button(root,"星际火箭",Vector2(-105,70),Vector2(100,48),Control.PRESET_TOP_RIGHT,Callable(self,"_open_planet_panel"))
 	_add_button(root,"宇航装备",Vector2(-210,70),Vector2(100,48),Control.PRESET_TOP_RIGHT,Callable(self,"_open_suit_panel"))
+	_add_button(root,"科技制造",Vector2(-315,70),Vector2(100,48),Control.PRESET_TOP_RIGHT,Callable(self,"_open_tech_panel"))
 	oxygen_hud = Label.new()
 	oxygen_hud.position = Vector2(18,72)
 	oxygen_hud.add_theme_font_size_override("font_size",16)
@@ -504,6 +508,10 @@ func _update_hud() -> void:
 	pieces.append("铁:%d" % inventory_system.count(9))
 	pieces.append("钻:%d" % inventory_system.count(10))
 	pieces.append("果:%d" % inventory_system.count(12))
+	pieces.append("铜:%d" % inventory_system.count(15))
+	pieces.append("晶:%d" % inventory_system.count(14))
+	pieces.append("合金:%d" % inventory_system.count(18))
+	pieces.append("电路:%d" % inventory_system.count(19))
 	inventory_label.text = "背包  "+ "   ".join(pieces)
 
 
@@ -623,10 +631,12 @@ func _open_planet_panel() -> void:
 func _launch_to_planet(destination: int) -> void:
 	if destination == current_planet or rocket_in_flight:
 		return
-	if inventory_system.count(8) < 3 or inventory_system.count(9) < 2:
-		_show_message("燃料不足：需要煤炭3、铁矿石2")
+	if not rocket_engine_built or not fuel_cell_built:
+		_show_message("火箭尚未完成：先制造火箭引擎和燃料电池")
 		return
-	inventory_system.consume({8:3,9:2})
+	inventory_system.consume({20:1,21:1})
+	rocket_engine_built = false
+	fuel_cell_built = false
 	_save_planet_world()
 	if is_instance_valid(planet_panel):
 		planet_panel.queue_free()
@@ -880,6 +890,76 @@ func _craft() -> void:
 		_show_message("1 个原木合成 4 个木板")
 	else:
 		_show_message("需要先采集原木")
+func _open_tech_panel() -> void:
+	if is_instance_valid(tech_panel):
+		tech_panel.queue_free()
+	tech_panel = Panel.new()
+	tech_panel.set_anchors_preset(Control.PRESET_CENTER)
+	tech_panel.position = Vector2(-175,-205)
+	tech_panel.size = Vector2(350,410)
+	hud.add_child(tech_panel)
+	var layout := VBoxContainer.new()
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.add_theme_constant_override("separation",7)
+	tech_panel.add_child(layout)
+	var heading := Label.new()
+	heading.text = "星际科技制造台"
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layout.add_child(heading)
+	var details := Label.new()
+	details.text = "合金：铜矿石×4 + 铁矿石×2\n电路板：异星水晶×2 + 铜矿石×2\n火箭引擎：合金×3 + 电路板×2 + 铁矿石×4\n燃料电池：煤炭×5 + 铜矿石×3"
+	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	layout.add_child(details)
+	_add_tech_recipe_button(layout,"制造合金 ×2",Callable(self,"_craft_alloy"))
+	_add_tech_recipe_button(layout,"制造电路板",Callable(self,"_craft_circuit"))
+	_add_tech_recipe_button(layout,"组装火箭引擎",Callable(self,"_craft_rocket_engine"))
+	_add_tech_recipe_button(layout,"制造燃料电池",Callable(self,"_craft_fuel_cell"))
+	var close := Button.new()
+	close.text = "关闭"
+	close.pressed.connect(func(): tech_panel.queue_free())
+	layout.add_child(close)
+
+func _add_tech_recipe_button(parent: VBoxContainer, caption: String, action: Callable) -> void:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size.y = 42
+	button.pressed.connect(action)
+	parent.add_child(button)
+
+func _craft_alloy() -> void:
+	if inventory_system.consume({15:4,9:2}):
+		inventory_system.add(18,2)
+		_show_message("获得星际合金 ×2")
+	else:
+		_show_message("材料不足：铜矿石4、铁矿石2")
+
+func _craft_circuit() -> void:
+	if inventory_system.consume({14:2,15:2}):
+		inventory_system.add(19,1)
+		_show_message("获得高能电路板 ×1")
+	else:
+		_show_message("材料不足：异星水晶2、铜矿石2")
+
+func _craft_rocket_engine() -> void:
+	if rocket_engine_built:
+		_show_message("火箭引擎已经组装")
+	elif inventory_system.consume({18:3,19:2,9:4}):
+		inventory_system.add(20,1)
+		rocket_engine_built = true
+		_show_message("火箭引擎组装完成")
+	else:
+		_show_message("材料不足：合金3、电路板2、铁矿石4")
+
+func _craft_fuel_cell() -> void:
+	if fuel_cell_built:
+		_show_message("燃料电池已经制造")
+	elif inventory_system.consume({8:5,15:3}):
+		inventory_system.add(21,1)
+		fuel_cell_built = true
+		_show_message("燃料电池制造完成")
+	else:
+		_show_message("材料不足：煤炭5、铜矿石3")
+
 
 func _toggle_pause() -> void:
 	is_paused = not is_paused
