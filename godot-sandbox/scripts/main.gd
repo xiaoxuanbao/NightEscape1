@@ -61,6 +61,7 @@ var fuel_cell_built := false
 var alien_mobs: Array[Node3D] = []
 var alien_attack_cooldowns: Dictionary = {}
 var alien_spawn_timer := 8.0
+var oxygen_stations: Array[Node3D] = []
 
 var current_planet := 0
 var planet_panel: Panel
@@ -479,7 +480,7 @@ func _physics_process(delta: float) -> void:
 			player.velocity.y = 7.5
 	jump_requested = false
 	player.move_and_slide()
-	var breathable := current_planet == 0 or (suit_equipped and oxygen_tank)
+	var breathable := current_planet == 0 or (suit_equipped and oxygen_tank) or _near_oxygen_station()
 	survival_system.tick(delta, breathable)
 	oxygen_level = survival_system.oxygen
 	if survival_system.health <= 0.0:
@@ -519,6 +520,7 @@ func _update_hud() -> void:
 	pieces.append("电路:%d" % inventory_system.count(19))
 	pieces.append("外星核心:%d" % inventory_system.count(22))
 	pieces.append("生物纤维:%d" % inventory_system.count(23))
+	pieces.append("供氧站:%d" % inventory_system.count(24))
 	inventory_label.text = "背包  "+ "   ".join(pieces)
 
 
@@ -807,6 +809,7 @@ func _load_planet_world() -> bool:
 	if parsed.has("player") and parsed["player"].size() >= 3:
 		var p: Array = parsed["player"]
 		player.position = Vector3(float(p[0]),float(p[1]),float(p[2]))
+	_restore_oxygen_stations(parsed.get("oxygen_stations",[]))
 	day_clock = float(parsed.get("day_clock",0.22))
 	oxygen_level = float(parsed.get("oxygen",100.0))
 	survival_system.load_data({"oxygen":oxygen_level,"health":float(parsed.get("health",20.0)),"hunger":float(parsed.get("hunger",20.0))})
@@ -1034,6 +1037,8 @@ func _open_tech_panel() -> void:
 	_add_tech_recipe_button(layout,"制造电路板",Callable(self,"_craft_circuit"))
 	_add_tech_recipe_button(layout,"组装火箭引擎",Callable(self,"_craft_rocket_engine"))
 	_add_tech_recipe_button(layout,"制造燃料电池",Callable(self,"_craft_fuel_cell"))
+	_add_tech_recipe_button(layout,"制造便携供氧站",Callable(self,"_craft_oxygen_station"))
+	_add_tech_recipe_button(layout,"部署供氧站",Callable(self,"_deploy_oxygen_station"))
 	var close := Button.new()
 	close.text = "关闭"
 	close.pressed.connect(func(): tech_panel.queue_free())
@@ -1070,6 +1075,67 @@ func _craft_rocket_engine() -> void:
 	else:
 		_show_message("材料不足：合金3、电路板2、铁矿石4")
 
+
+func _craft_oxygen_station() -> void:
+	if inventory_system.consume({18:4,19:2,23:3}):
+		inventory_system.add(24,1)
+		_show_message("便携供氧站制造完成")
+	else:
+		_show_message("材料不足：星际合金4、电路板2、生物纤维3")
+
+func _deploy_oxygen_station() -> void:
+	if inventory_system.count(24) <= 0:
+		_show_message("先制造便携供氧站")
+		return
+	var station := _create_oxygen_station(Vector3(roundi(player.position.x),_terrain_height(roundi(player.position.x),roundi(player.position.z))+1,roundi(player.position.z)))
+	inventory_system.consume({24:1})
+	oxygen_stations.append(station)
+	_show_message("供氧站已部署：附近 8 米范围可安全呼吸")
+	_save_world()
+
+func _create_oxygen_station(position: Vector3) -> Node3D:
+	var station := Node3D.new()
+	station.name = "OxygenRecycler"
+	station.position = position
+	var shell := MeshInstance3D.new()
+	var shell_mesh := BoxMesh.new()
+	shell_mesh.size = Vector3(1.25,1.5,1.0)
+	shell.mesh = shell_mesh
+	shell.position.y = 0.75
+	shell.material_override = _make_rocket_material(Color(0.35,0.48,0.58),0.3,Color(0.08,0.22,0.32))
+	station.add_child(shell)
+	var core := MeshInstance3D.new()
+	var core_mesh := SphereMesh.new()
+	core_mesh.radius = 0.28
+	core_mesh.height = 0.56
+	core.mesh = core_mesh
+	core.position = Vector3(0,0.82,-0.56)
+	core.material_override = _make_rocket_material(Color(0.25,0.9,1.0),0.05,Color(0.08,0.65,1.0))
+	station.add_child(core)
+	var lamp := OmniLight3D.new()
+	lamp.position = Vector3(0,1.45,-0.65)
+	lamp.light_color = Color(0.2,0.8,1.0)
+	lamp.light_energy = 1.1
+	lamp.omni_range = 5.0
+	station.add_child(lamp)
+	add_child(station)
+	return station
+
+func _near_oxygen_station() -> bool:
+	for station in oxygen_stations:
+		if is_instance_valid(station) and player.global_position.distance_to(station.global_position) <= 8.0:
+			return true
+	return false
+
+func _restore_oxygen_stations(saved_positions: Array) -> void:
+	for station in oxygen_stations:
+		if is_instance_valid(station):
+			station.queue_free()
+	oxygen_stations.clear()
+	for row in saved_positions:
+		if row is Array and row.size() >= 3:
+			oxygen_stations.append(_create_oxygen_station(Vector3(float(row[0]),float(row[1]),float(row[2]))))
+
 func _craft_fuel_cell() -> void:
 	if fuel_cell_built:
 		_show_message("燃料电池已经制造")
@@ -1104,7 +1170,11 @@ func _save_world() -> void:
 	var block_data: Array = []
 	for p in blocks:
 		block_data.append([p.x,p.y,p.z,blocks[p]])
-	var data := {"blocks":block_data,"inventory":inventory_system.to_data(),"player":[player.position.x,player.position.y,player.position.z,player.rotation.y,camera.rotation.x],"day_clock":day_clock,"planet":current_planet,"oxygen":survival_system.oxygen,"health":survival_system.health,"hunger":survival_system.hunger,"suit":suit_equipped,"tank":oxygen_tank}
+	var station_data: Array = []
+	for station in oxygen_stations:
+		if is_instance_valid(station):
+			station_data.append([station.position.x,station.position.y,station.position.z])
+	var data := {"oxygen_stations":station_data,"blocks":block_data,"inventory":inventory_system.to_data(),"player":[player.position.x,player.position.y,player.position.z,player.rotation.y,camera.rotation.x],"day_clock":day_clock,"planet":current_planet,"oxygen":survival_system.oxygen,"health":survival_system.health,"hunger":survival_system.hunger,"suit":suit_equipped,"tank":oxygen_tank}
 	var file := FileAccess.open("user://block_world_save.json",FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(data))
