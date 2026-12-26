@@ -1,0 +1,61 @@
+name: Build Block World Sandbox APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'godot-sandbox/**'
+      - '.github/workflows/build-sandbox-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK components
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Download Godot 4.3
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip -d godot-bin
+          chmod +x godot-bin/Godot_v4.3-stable_linux.x86_64
+
+      - name: Install Android export templates
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz -O templates.tpz
+          unzip -q templates.tpz -d templates
+          cp templates/templates/android_debug.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+          cp templates/templates/android_release.apk "$HOME/.local/share/godot/export_templates/4.3.stable/"
+
+      - name: Import and validate project
+        run: |
+          godot-bin/Godot_v4.3-stable_linux.x86_64 --headless --editor --path godot-sandbox --quit
+
+      - name: Export Android APK
+        run: |
+          mkdir -p godot-sandbox/build
+          godot-bin/Godot_v4.3-stable_linux.x86_64 --headless --verbose --path godot-sandbox --export-debug "Android" godot-sandbox/build/BlockWorld.apk
+          test -s godot-sandbox/build/BlockWorld.apk
+          ls -lh godot-sandbox/build/BlockWorld.apk
+
+      - name: Upload Block World APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlockWorld-Sandbox-APK
+          path: godot-sandbox/build/BlockWorld.apk
+          retention-days: 14
