@@ -58,6 +58,9 @@ var rocket_pad: Node3D
 var tech_panel: Panel
 var rocket_engine_built := false
 var fuel_cell_built := false
+var alien_mobs: Array[Node3D] = []
+var alien_attack_cooldowns: Dictionary = {}
+var alien_spawn_timer := 8.0
 
 var current_planet := 0
 var planet_panel: Panel
@@ -383,6 +386,7 @@ func _build_hud() -> void:
 	_add_button(root,"放置",Vector2(-88,-260),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_place"))
 	_add_button(root,"合成",Vector2(-252,-180),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_craft"))
 	_add_button(root,"进食",Vector2(-252,-260),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_eat_berries"))
+	_add_button(root,"攻击",Vector2(-170,-180),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_attack_alien"))
 	_add_button(root,"星际火箭",Vector2(-105,70),Vector2(100,48),Control.PRESET_TOP_RIGHT,Callable(self,"_open_planet_panel"))
 	_add_button(root,"宇航装备",Vector2(-210,70),Vector2(100,48),Control.PRESET_TOP_RIGHT,Callable(self,"_open_suit_panel"))
 	_add_button(root,"科技制造",Vector2(-315,70),Vector2(100,48),Control.PRESET_TOP_RIGHT,Callable(self,"_open_tech_panel"))
@@ -485,6 +489,7 @@ func _process(delta: float) -> void:
 	if is_paused:
 		return
 	elapsed += delta
+	_tick_alien_mobs(delta)
 	day_clock = fposmod(day_clock+delta/float(planet_defs[current_planet]["day"]),1.0)
 	sun.rotation_degrees.x = -90.0+day_clock*360.0
 	sun.light_energy = 0.12+maxf(0.0,sin(day_clock*TAU))*1.2
@@ -512,6 +517,8 @@ func _update_hud() -> void:
 	pieces.append("晶:%d" % inventory_system.count(14))
 	pieces.append("合金:%d" % inventory_system.count(18))
 	pieces.append("电路:%d" % inventory_system.count(19))
+	pieces.append("外星核心:%d" % inventory_system.count(22))
+	pieces.append("生物纤维:%d" % inventory_system.count(23))
 	inventory_label.text = "背包  "+ "   ".join(pieces)
 
 
@@ -771,6 +778,7 @@ func _start_rocket_launch(destination: int) -> void:
 	_finish_rocket_flight(destination)
 
 func _finish_rocket_flight(destination: int) -> void:
+	_clear_alien_mobs()
 	current_planet = destination
 	_build_environment()
 	blocks.clear()
@@ -890,6 +898,118 @@ func _craft() -> void:
 		_show_message("1 个原木合成 4 个木板")
 	else:
 		_show_message("需要先采集原木")
+
+func _spawn_alien() -> void:
+	if current_planet == 0 or alien_mobs.size() >= 4 or rocket_in_flight:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var spawn_x := clampi(roundi(player.position.x) + rng.randi_range(-11,11),3,WORLD_SIZE-4)
+	var spawn_z := clampi(roundi(player.position.z) + rng.randi_range(-11,11),3,WORLD_SIZE-4)
+	if Vector2(spawn_x-player.position.x,spawn_z-player.position.z).length() < 6.0:
+		spawn_x = clampi(spawn_x+8,3,WORLD_SIZE-4)
+	var alien := Node3D.new()
+	alien.name = "AlienStalker"
+	alien.position = Vector3(spawn_x,_terrain_height(spawn_x,spawn_z)+1.0,spawn_z)
+	add_child(alien)
+	var skin := _make_rocket_material(Color(0.20,0.68,0.48),0.15,Color(0.04,0.22,0.10))
+	var dark := _make_rocket_material(Color(0.07,0.16,0.14),0.05)
+	var body := MeshInstance3D.new()
+	var body_mesh := SphereMesh.new()
+	body_mesh.radius = 0.48
+	body_mesh.height = 1.15
+	body.mesh = body_mesh
+	body.position.y = 0.55
+	body.material_override = skin
+	alien.add_child(body)
+	var head := MeshInstance3D.new()
+	var head_mesh := SphereMesh.new()
+	head_mesh.radius = 0.34
+	head_mesh.height = 0.68
+	head.mesh = head_mesh
+	head.position = Vector3(0,1.22,-0.08)
+	head.material_override = skin
+	alien.add_child(head)
+	for eye_side in [-1.0,1.0]:
+		var eye := MeshInstance3D.new()
+		var eye_mesh := SphereMesh.new()
+		eye_mesh.radius = 0.085
+		eye_mesh.height = 0.13
+		eye.mesh = eye_mesh
+		eye.position = Vector3(eye_side*0.14,1.28,-0.36)
+		eye.material_override = _make_rocket_material(Color(1.0,0.25,0.08),0.0,Color(1.0,0.08,0.015))
+		alien.add_child(eye)
+	for leg_side in [-1.0,1.0]:
+		var leg := MeshInstance3D.new()
+		var leg_mesh := CylinderMesh.new()
+		leg_mesh.top_radius = 0.09
+		leg_mesh.bottom_radius = 0.07
+		leg_mesh.height = 0.62
+		leg.mesh = leg_mesh
+		leg.position = Vector3(leg_side*0.23,0.12,0.02)
+		leg.rotation.z = leg_side*0.22
+		leg.material_override = dark
+		alien.add_child(leg)
+	alien_mobs.append(alien)
+	alien_attack_cooldowns[alien.get_instance_id()] = 0.0
+	_show_message("警告：附近发现异星掠食者！")
+
+func _tick_alien_mobs(delta: float) -> void:
+	alien_spawn_timer -= delta
+	if alien_spawn_timer <= 0.0:
+		alien_spawn_timer = 18.0
+		_spawn_alien()
+	for index in range(alien_mobs.size()-1,-1,-1):
+		var alien := alien_mobs[index]
+		if not is_instance_valid(alien):
+			alien_mobs.remove_at(index)
+			continue
+		var offset := player.global_position-alien.global_position
+		var distance := offset.length()
+		if distance > 1.8:
+			var direction := Vector3(offset.x,0.0,offset.z).normalized()
+			alien.global_position += direction*delta*1.65
+			alien.global_position.y = move_toward(alien.global_position.y,float(_terrain_height(roundi(alien.position.x),roundi(alien.position.z)))+1.0,delta*4.0)
+			if direction.length() > 0.1:
+				alien.look_at(alien.global_position+direction,Vector3.UP)
+		else:
+			var key := alien.get_instance_id()
+			var cooldown := float(alien_attack_cooldowns.get(key,0.0))-delta
+			if cooldown <= 0.0:
+				survival_system.health = maxf(0.0,survival_system.health-2.0)
+				cooldown = 1.6
+				_show_message("异星掠食者攻击了你！生命值 -2")
+			alien_attack_cooldowns[key] = cooldown
+
+func _attack_alien() -> void:
+	var nearest: Node3D = null
+	var nearest_distance := 4.2
+	for alien in alien_mobs:
+		if not is_instance_valid(alien):
+			continue
+		var distance := player.global_position.distance_to(alien.global_position)
+		if distance < nearest_distance:
+			nearest = alien
+			nearest_distance = distance
+	if nearest == null:
+		_show_message("附近没有可攻击的外星生物")
+		return
+	alien_attack_cooldowns.erase(nearest.get_instance_id())
+	alien_mobs.erase(nearest)
+	nearest.queue_free()
+	inventory_system.add(22,1)
+	if randf() < 0.55:
+		inventory_system.add(23,1)
+	_show_message("击退异星掠食者：获得外星核心，可能掉落生物纤维")
+
+func _clear_alien_mobs() -> void:
+	for alien in alien_mobs:
+		if is_instance_valid(alien):
+			alien.queue_free()
+	alien_mobs.clear()
+	alien_attack_cooldowns.clear()
+	alien_spawn_timer = 8.0
+
 func _open_tech_panel() -> void:
 	if is_instance_valid(tech_panel):
 		tech_panel.queue_free()
