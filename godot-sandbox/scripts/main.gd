@@ -34,6 +34,7 @@ var day_clock := 0.22
 var elapsed := 0.0
 var is_paused := false
 var save_timer := 0.0
+var hud_timer := 0.0
 var game_started := false
 
 func _ready() -> void:
@@ -87,8 +88,9 @@ func _build_environment() -> void:
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48,-35,0)
 	sun.light_energy = 1.15
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 65.0
+	# 移动端关闭实时方向光阴影，降低 GPU 开销
+	sun.shadow_enabled = false
+	sun.directional_shadow_max_distance = 40.0
 	add_child(sun)
 
 func _create_player() -> void:
@@ -105,6 +107,7 @@ func _create_player() -> void:
 	camera = Camera3D.new()
 	camera.position.y = 1.55
 	camera.fov = 78.0
+	camera.far = 100.0
 	camera.current = true
 	player.add_child(camera)
 	add_child(player)
@@ -187,6 +190,8 @@ func _rebuild_world_mesh() -> void:
 	world_mesh.name = "VoxelTerrain"
 	world_mesh.mesh = mesh
 	world_mesh.material_override = _block_material()
+	# 方块数量较多时，关闭整片地形的逐块投影可明显减轻手机端渲染负担
+	world_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(world_mesh)
 	world_body = StaticBody3D.new()
 	world_body.name = "TerrainCollision"
@@ -333,7 +338,10 @@ func _process(delta: float) -> void:
 	if save_timer >= 30.0:
 		save_timer = 0.0
 		_save_world()
-	_update_hud()
+	hud_timer += delta
+	if hud_timer >= 0.25:
+		hud_timer = 0.0
+		_update_hud()
 
 func _update_hud() -> void:
 	var phase := "白天" if sun.light_energy > 0.65 else "夜晚"
