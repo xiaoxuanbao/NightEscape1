@@ -19,7 +19,7 @@ const BLOCKS := {
 }
 const HOTBAR := [1,2,3,4,7,6]
 var blocks: Dictionary = {}
-var inventory_system: Node
+var inventory_system
 var selected_slot := 0
 var player: CharacterBody3D
 var camera: Camera3D
@@ -474,7 +474,7 @@ func _open_suit_panel() -> void:
 func _craft_spacesuit() -> void:
 	if suit_equipped:
 		_show_message("已经拥有宇航服")
-	elif inventory.get(9,0) >= 8 and inventory.get(10,0) >= 2:
+	elif inventory_system.count(9) >= 8 and inventory_system.count(10) >= 2:
 		inventory_system.consume({9:8,10:2})
 		suit_equipped = true
 		_show_message("宇航服制作完成")
@@ -484,7 +484,7 @@ func _craft_spacesuit() -> void:
 func _craft_oxygen_tank() -> void:
 	if oxygen_tank:
 		_show_message("氧气罐已经安装")
-	elif inventory.get(9,0) >= 5 and inventory.get(8,0) >= 3:
+	elif inventory.get(9,0) >= 5 and inventory_system.count(8) >= 3:
 		inventory_system.consume({9:5,8:3})
 		oxygen_tank = true
 		oxygen_level = 100.0
@@ -605,7 +605,7 @@ func _place() -> void:
 		return
 	var target: Vector3i = hit["position"]+hit["normal"]
 	var id: int = HOTBAR[selected_slot]
-	if inventory.get(id,0) <= 0:
+	if inventory_system.count(id) <= 0:
 		_show_message("背包里的"+BLOCKS[id]["name"]+"不够")
 		return
 	if target.distance_to(Vector3i(roundi(player.position.x),roundi(player.position.y),roundi(player.position.z))) < 2:
