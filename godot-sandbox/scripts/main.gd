@@ -1,5 +1,7 @@
 extends Node3D
 
+const InventorySystemScript = preload("res://scripts/systems/inventory_system.gd")
+
 const WORLD_SIZE := 40
 const MAX_HEIGHT := 14
 const REACH := 5.5
@@ -17,7 +19,7 @@ const BLOCKS := {
 }
 const HOTBAR := [1,2,3,4,7,6]
 var blocks: Dictionary = {}
-var inventory: Dictionary = {1:0,2:0,3:0,4:0,5:0,6:0,7:0,8:0,9:0,10:0}
+var inventory_system: Node
 var selected_slot := 0
 var player: CharacterBody3D
 var camera: Camera3D
@@ -59,11 +61,14 @@ var planet_defs := [
 
 func _ready() -> void:
 	_setup_input()
-	_build_environment()
+	inventory_system = InventorySystemScript.new()
+	inventory_system.name = "InventorySystem"
+	add_child(inventory_system)
 	_create_player()
-	_build_hud()
 	if not _load_world():
 		_generate_world()
+	_build_environment()
+	_build_hud()
 	_rebuild_world_mesh()
 	game_started = true
 	_update_hud()
@@ -413,10 +418,10 @@ func _update_hud() -> void:
 	oxygen_hud.text = "氧气 %d%%  | 宇航服：%s" % [int(oxygen_level), "完整" if suit_equipped and oxygen_tank else "未完整"]
 	var pieces: Array[String] = []
 	for id in HOTBAR:
-		pieces.append("%s:%d" % [BLOCKS[id]["icon"],inventory.get(id,0)])
-	pieces.append("煤:%d" % inventory.get(8,0))
-	pieces.append("铁:%d" % inventory.get(9,0))
-	pieces.append("钻:%d" % inventory.get(10,0))
+		pieces.append("%s:%d" % [BLOCKS[id]["icon"],inventory_system.count(id)])
+	pieces.append("煤:%d" % inventory_system.count(8))
+	pieces.append("铁:%d" % inventory_system.count(9))
+	pieces.append("钻:%d" % inventory_system.count(10))
 	inventory_label.text = "背包  "+ "   ".join(pieces)
 
 
@@ -470,8 +475,7 @@ func _craft_spacesuit() -> void:
 	if suit_equipped:
 		_show_message("已经拥有宇航服")
 	elif inventory.get(9,0) >= 8 and inventory.get(10,0) >= 2:
-		inventory[9] -= 8
-		inventory[10] -= 2
+		inventory_system.consume({9:8,10:2})
 		suit_equipped = true
 		_show_message("宇航服制作完成")
 	else:
@@ -481,8 +485,7 @@ func _craft_oxygen_tank() -> void:
 	if oxygen_tank:
 		_show_message("氧气罐已经安装")
 	elif inventory.get(9,0) >= 5 and inventory.get(8,0) >= 3:
-		inventory[9] -= 5
-		inventory[8] -= 3
+		inventory_system.consume({9:5,8:3})
 		oxygen_tank = true
 		oxygen_level = 100.0
 		_show_message("氧气罐安装完成")
@@ -526,8 +529,7 @@ func _launch_to_planet(destination: int) -> void:
 	if inventory.get(8,0) < 3 or inventory.get(9,0) < 2:
 		_show_message("燃料不足：需要煤炭3、铁矿石2")
 		return
-	inventory[8] -= 3
-	inventory[9] -= 2
+	inventory_system.consume({8:3,9:2})
 	_save_planet_world()
 	current_planet = destination
 	_build_environment()
@@ -555,6 +557,8 @@ func _load_planet_world() -> bool:
 	blocks.clear()
 	for row in parsed["blocks"]:
 		blocks[Vector3i(int(row[0]),int(row[1]),int(row[2]))] = int(row[3])
+	if parsed.has("inventory"):
+		inventory_system.load_data(parsed["inventory"])
 	if parsed.has("player") and parsed["player"].size() >= 3:
 		var p: Array = parsed["player"]
 		player.position = Vector3(float(p[0]),float(p[1]),float(p[2]))
@@ -570,7 +574,7 @@ func _save_planet_world() -> void:
 	var rows: Array = []
 	for p in blocks:
 		rows.append([p.x,p.y,p.z,blocks[p]])
-	var data := {"blocks":rows,"inventory":inventory,"player":[player.position.x,player.position.y,player.position.z],"day_clock":day_clock,"planet":current_planet,"oxygen":oxygen_level,"suit":suit_equipped,"tank":oxygen_tank}
+	var data := {"blocks":rows,"inventory":inventory_system.to_data(),"player":[player.position.x,player.position.y,player.position.z],"day_clock":day_clock,"planet":current_planet,"oxygen":oxygen_level,"suit":suit_equipped,"tank":oxygen_tank}
 	var f := FileAccess.open(folder+"planet_"+str(current_planet)+".json",FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data))
@@ -590,7 +594,7 @@ func _mine() -> void:
 	var p: Vector3i = hit["position"]
 	var id: int = blocks[p]
 	blocks.erase(p)
-	inventory[id] = inventory.get(id,0)+1
+	inventory_system.add(id,1)
 	_rebuild_world_mesh()
 	_show_message("采集到 "+BLOCKS[id]["name"])
 
@@ -608,7 +612,7 @@ func _place() -> void:
 		_show_message("不能把方块放在自己身上")
 		return
 	blocks[target] = id
-	inventory[id] -= 1
+	inventory_system.consume({id:1})
 	_rebuild_world_mesh()
 
 func _target_block() -> Dictionary:
@@ -627,9 +631,9 @@ func _select_slot(index: int) -> void:
 	_show_message("选中 "+BLOCKS[HOTBAR[index]]["name"])
 
 func _craft() -> void:
-	if inventory.get(4,0) >= 1:
-		inventory[4] -= 1
-		inventory[7] = inventory.get(7,0)+4
+	if inventory_system.count(4) >= 1:
+		inventory_system.consume({4:1})
+		inventory_system.add(7,4)
 		_show_message("1 个原木合成 4 个木板")
 	else:
 		_show_message("需要先采集原木")
@@ -676,7 +680,7 @@ func _load_world() -> bool:
 	for row in parsed["blocks"]:
 		blocks[Vector3i(int(row[0]),int(row[1]),int(row[2]))] = int(row[3])
 	if parsed.has("inventory"):
-		inventory = parsed["inventory"]
+		inventory_system.load_data(parsed["inventory"])
 	if parsed.has("player") and parsed["player"].size() >= 5:
 		var p: Array = parsed["player"]
 		player.position = Vector3(float(p[0]),float(p[1]),float(p[2]))
