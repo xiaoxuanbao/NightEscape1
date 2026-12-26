@@ -62,6 +62,8 @@ var alien_mobs: Array[Node3D] = []
 var alien_attack_cooldowns: Dictionary = {}
 var alien_spawn_timer := 8.0
 var oxygen_stations: Array[Node3D] = []
+var solar_panels: Array[Node3D] = []
+var base_energy := 0.0
 
 var current_planet := 0
 var planet_panel: Panel
@@ -491,6 +493,7 @@ func _process(delta: float) -> void:
 		return
 	elapsed += delta
 	_tick_alien_mobs(delta)
+	_tick_solar_power(delta)
 	day_clock = fposmod(day_clock+delta/float(planet_defs[current_planet]["day"]),1.0)
 	sun.rotation_degrees.x = -90.0+day_clock*360.0
 	sun.light_energy = 0.12+maxf(0.0,sin(day_clock*TAU))*1.2
@@ -521,6 +524,8 @@ func _update_hud() -> void:
 	pieces.append("外星核心:%d" % inventory_system.count(22))
 	pieces.append("生物纤维:%d" % inventory_system.count(23))
 	pieces.append("供氧站:%d" % inventory_system.count(24))
+	pieces.append("太阳能板:%d" % inventory_system.count(25))
+	pieces.append("基地电量:%d%%" % int(base_energy))
 	inventory_label.text = "背包  "+ "   ".join(pieces)
 
 
@@ -810,6 +815,8 @@ func _load_planet_world() -> bool:
 		var p: Array = parsed["player"]
 		player.position = Vector3(float(p[0]),float(p[1]),float(p[2]))
 	_restore_oxygen_stations(parsed.get("oxygen_stations",[]))
+	_restore_solar_panels(parsed.get("solar_panels",[]))
+	base_energy = float(parsed.get("base_energy",0.0))
 	day_clock = float(parsed.get("day_clock",0.22))
 	oxygen_level = float(parsed.get("oxygen",100.0))
 	survival_system.load_data({"oxygen":oxygen_level,"health":float(parsed.get("health",20.0)),"hunger":float(parsed.get("hunger",20.0))})
@@ -1039,6 +1046,8 @@ func _open_tech_panel() -> void:
 	_add_tech_recipe_button(layout,"制造燃料电池",Callable(self,"_craft_fuel_cell"))
 	_add_tech_recipe_button(layout,"制造便携供氧站",Callable(self,"_craft_oxygen_station"))
 	_add_tech_recipe_button(layout,"部署供氧站",Callable(self,"_deploy_oxygen_station"))
+	_add_tech_recipe_button(layout,"制造太阳能板",Callable(self,"_craft_solar_panel"))
+	_add_tech_recipe_button(layout,"部署太阳能板",Callable(self,"_deploy_solar_panel"))
 	var close := Button.new()
 	close.text = "关闭"
 	close.pressed.connect(func(): tech_panel.queue_free())
@@ -1136,6 +1145,73 @@ func _restore_oxygen_stations(saved_positions: Array) -> void:
 		if row is Array and row.size() >= 3:
 			oxygen_stations.append(_create_oxygen_station(Vector3(float(row[0]),float(row[1]),float(row[2]))))
 
+
+func _craft_solar_panel() -> void:
+	if inventory_system.consume({18:2,19:1,15:3}):
+		inventory_system.add(25,1)
+		_show_message("太阳能板制造完成")
+	else:
+		_show_message("材料不足：星际合金2、电路板1、铜矿石3")
+
+func _deploy_solar_panel() -> void:
+	if inventory_system.count(25) <= 0:
+		_show_message("先制造太阳能板")
+		return
+	var pos := Vector3(roundi(player.position.x),_terrain_height(roundi(player.position.x),roundi(player.position.z))+1,roundi(player.position.z))
+	var panel := _create_solar_panel(pos)
+	solar_panels.append(panel)
+	inventory_system.consume({25:1})
+	_show_message("太阳能板已部署：白天持续为基地储能")
+	_save_world()
+
+func _create_solar_panel(pos: Vector3) -> Node3D:
+	var root := Node3D.new()
+	root.name = "SolarPanel"
+	root.position = pos
+	var support := MeshInstance3D.new()
+	var post := CylinderMesh.new()
+	post.top_radius = 0.08
+	post.bottom_radius = 0.12
+	post.height = 1.1
+	support.mesh = post
+	support.position.y = 0.55
+	support.material_override = _make_rocket_material(Color(0.48,0.52,0.58),0.45,Color.BLACK)
+	root.add_child(support)
+	var plate := MeshInstance3D.new()
+	var plate_mesh := BoxMesh.new()
+	plate_mesh.size = Vector3(2.2,0.10,1.5)
+	plate.mesh = plate_mesh
+	plate.position.y = 1.15
+	plate.rotation_degrees.x = -12.0
+	plate.material_override = _make_rocket_material(Color(0.035,0.12,0.30),0.18,Color(0.02,0.12,0.35))
+	root.add_child(plate)
+	for x in range(1,4):
+		var line := MeshInstance3D.new()
+		var line_mesh := BoxMesh.new()
+		line_mesh.size = Vector3(0.025,0.012,1.42)
+		line.mesh = line_mesh
+		line.position = Vector3(-0.85+float(x)*0.42,1.21,0)
+		line.material_override = _make_rocket_material(Color(0.18,0.72,1.0),0.12,Color(0.05,0.35,0.9))
+		root.add_child(line)
+	add_child(root)
+	return root
+
+func _tick_solar_power(delta: float) -> void:
+	if solar_panels.is_empty():
+		return
+	var daylight := maxf(0.0,sin(day_clock*TAU))
+	if daylight > 0.15:
+		base_energy = minf(100.0,base_energy+float(solar_panels.size())*2.0*daylight*delta)
+
+func _restore_solar_panels(saved_positions: Array) -> void:
+	for panel in solar_panels:
+		if is_instance_valid(panel):
+			panel.queue_free()
+	solar_panels.clear()
+	for row in saved_positions:
+		if row is Array and row.size() >= 3:
+			solar_panels.append(_create_solar_panel(Vector3(float(row[0]),float(row[1]),float(row[2]))))
+
 func _craft_fuel_cell() -> void:
 	if fuel_cell_built:
 		_show_message("燃料电池已经制造")
@@ -1170,11 +1246,15 @@ func _save_world() -> void:
 	var block_data: Array = []
 	for p in blocks:
 		block_data.append([p.x,p.y,p.z,blocks[p]])
+	var panel_data: Array = []
+	for panel in solar_panels:
+		if is_instance_valid(panel):
+			panel_data.append([panel.position.x,panel.position.y,panel.position.z])
 	var station_data: Array = []
 	for station in oxygen_stations:
 		if is_instance_valid(station):
 			station_data.append([station.position.x,station.position.y,station.position.z])
-	var data := {"oxygen_stations":station_data,"blocks":block_data,"inventory":inventory_system.to_data(),"player":[player.position.x,player.position.y,player.position.z,player.rotation.y,camera.rotation.x],"day_clock":day_clock,"planet":current_planet,"oxygen":survival_system.oxygen,"health":survival_system.health,"hunger":survival_system.hunger,"suit":suit_equipped,"tank":oxygen_tank}
+	var data := {"solar_panels":panel_data,"base_energy":base_energy,"oxygen_stations":station_data,"blocks":block_data,"inventory":inventory_system.to_data(),"player":[player.position.x,player.position.y,player.position.z,player.rotation.y,camera.rotation.x],"day_clock":day_clock,"planet":current_planet,"oxygen":survival_system.oxygen,"health":survival_system.health,"hunger":survival_system.hunger,"suit":suit_equipped,"tank":oxygen_tank}
 	var file := FileAccess.open("user://block_world_save.json",FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(data))
