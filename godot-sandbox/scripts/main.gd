@@ -684,6 +684,9 @@ func _load_world() -> bool:
 		camera.rotation.x = float(p[4])
 	day_clock = float(parsed.get("day_clock",0.22))
 	current_planet = clampi(int(parsed.get("planet",0)),0,planet_defs.size()-1)
+	oxygen_level = float(parsed.get("oxygen",100.0))
+	suit_equipped = bool(parsed.get("suit",false))
+	oxygen_tank = bool(parsed.get("tank",false))
 	return true
 
 func _notification(what: int) -> void:
