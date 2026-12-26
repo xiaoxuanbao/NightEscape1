@@ -166,7 +166,12 @@ func _generate_world() -> void:
 			for y in range(h+1):
 				var block_id := 3
 				if y == h:
-					block_id = 6 if h <= 3 else 1
+					if current_planet == 4:
+						block_id = 16
+					elif current_planet == 3:
+						block_id = 17
+					else:
+						block_id = 6 if h <= 3 else 1
 				elif y >= h-3:
 					block_id = 6 if h <= 3 else 2
 				elif y <= h-2:
@@ -204,7 +209,7 @@ func _generate_world() -> void:
 							if blocks.get(cave_pos,0) == 3:
 								blocks.erase(cave_pos)
 	# 每个星球生成数座可进入的远古遗迹，作为探索和稀有材料来源
-	for ruin_index in range(4):
+	for ruin_index in range(8):
 		var ruin_x := rng.randi_range(8,WORLD_SIZE-9)
 		var ruin_z := rng.randi_range(8,WORLD_SIZE-9)
 		if Vector2(ruin_x-32,ruin_z-32).length() > 12:
