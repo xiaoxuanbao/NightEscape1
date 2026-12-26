@@ -484,7 +484,7 @@ func _craft_spacesuit() -> void:
 func _craft_oxygen_tank() -> void:
 	if oxygen_tank:
 		_show_message("氧气罐已经安装")
-	elif inventory.get(9,0) >= 5 and inventory_system.count(8) >= 3:
+	elif inventory_system.count(9) >= 5 and inventory_system.count(8) >= 3:
 		inventory_system.consume({9:5,8:3})
 		oxygen_tank = true
 		oxygen_level = 100.0
@@ -526,7 +526,7 @@ func _open_planet_panel() -> void:
 func _launch_to_planet(destination: int) -> void:
 	if destination == current_planet:
 		return
-	if inventory.get(8,0) < 3 or inventory.get(9,0) < 2:
+	if inventory_system.count(8) < 3 or inventory_system.count(9) < 2:
 		_show_message("燃料不足：需要煤炭3、铁矿石2")
 		return
 	inventory_system.consume({8:3,9:2})
