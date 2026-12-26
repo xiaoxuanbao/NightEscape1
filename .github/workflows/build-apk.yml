@@ -28,7 +28,7 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Build Identity V estimator APK
-        run: gradle --no-daemon assembleCabgDebug
+        run: gradle --no-daemon :cabg:assembleDebug
       - name: Upload Identity V estimator APK
         uses: actions/upload-artifact@v4
         with:
