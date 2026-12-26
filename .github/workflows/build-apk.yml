@@ -27,6 +27,14 @@ jobs:
           cp NightEscape/index.html app/src/main/assets/index.html
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+      - name: Build Identity V estimator APK
+        run: gradle --no-daemon assembleCabgDebug
+      - name: Upload Identity V estimator APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Identity5-CBG-Estimator-APK
+          path: cabg/build/outputs/apk/debug/cabg-debug.apk
+          retention-days: 7
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
