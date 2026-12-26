@@ -16,7 +16,9 @@ const BLOCKS := {
 	7: {"name":"木板","color":Color(0.66,0.46,0.25),"icon":"板"},
 	8: {"name":"煤矿石","color":Color(0.16,0.17,0.19),"icon":"煤"},
 	9: {"name":"铁矿石","color":Color(0.69,0.48,0.34),"icon":"铁"},
-	10: {"name":"钻石矿石","color":Color(0.20,0.83,0.82),"icon":"钻"}
+	10: {"name":"钻石矿石","color":Color(0.20,0.83,0.82),"icon":"钻"},
+	11: {"name":"浆果灌木","color":Color(0.35,0.62,0.28),"icon":"灌"},
+	12: {"name":"星球浆果","color":Color(0.78,0.22,0.42),"icon":"果"}
 }
 const HOTBAR := [1,2,3,4,7,6]
 var blocks: Dictionary = {}
@@ -172,6 +174,10 @@ func _generate_world() -> void:
 				blocks[Vector3i(x,y,z)] = block_id
 			if rng.randf() > 0.982 and h > 4 and Vector2(x-20,z-20).length() > 5:
 				_make_tree(Vector3i(x,h+1,z),rng)
+			elif rng.randf() > 0.988 and h > 3:
+				var bush_pos := Vector3i(x,h+1,z)
+				if not blocks.has(bush_pos):
+					blocks[bush_pos] = 11
 	# 地下随机挖出洞室，并用短隧道连接，形成可探索的矿洞空间
 	for cave_index in range(18):
 		var cx := rng.randi_range(3,WORLD_SIZE-4)
@@ -303,6 +309,7 @@ func _build_hud() -> void:
 	_add_button(root,"挖掘",Vector2(-170,-260),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_mine"))
 	_add_button(root,"放置",Vector2(-88,-260),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_place"))
 	_add_button(root,"合成",Vector2(-252,-180),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_craft"))
+	_add_button(root,"进食",Vector2(-252,-260),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_eat_berries"))
 	_add_button(root,"星际火箭",Vector2(-105,70),Vector2(100,48),Control.PRESET_TOP_RIGHT,Callable(self,"_open_planet_panel"))
 	_add_button(root,"宇航装备",Vector2(-210,70),Vector2(100,48),Control.PRESET_TOP_RIGHT,Callable(self,"_open_suit_panel"))
 	oxygen_hud = Label.new()
@@ -426,6 +433,7 @@ func _update_hud() -> void:
 	pieces.append("煤:%d" % inventory_system.count(8))
 	pieces.append("铁:%d" % inventory_system.count(9))
 	pieces.append("钻:%d" % inventory_system.count(10))
+	pieces.append("果:%d" % inventory_system.count(12))
 	inventory_label.text = "背包  "+ "   ".join(pieces)
 
 
@@ -612,9 +620,13 @@ func _mine() -> void:
 	var p: Vector3i = hit["position"]
 	var id: int = blocks[p]
 	blocks.erase(p)
-	inventory_system.add(id,1)
+	if id == 11:
+		inventory_system.add(12,2)
+		_show_message("采集到星球浆果 ×2")
+	else:
+		inventory_system.add(id,1)
+		_show_message("采集到 "+BLOCKS[id]["name"])
 	_rebuild_world_mesh()
-	_show_message("采集到 "+BLOCKS[id]["name"])
 
 func _place() -> void:
 	var hit := _target_block()
@@ -647,6 +659,17 @@ func _target_block() -> Dictionary:
 func _select_slot(index: int) -> void:
 	selected_slot = index
 	_show_message("选中 "+BLOCKS[HOTBAR[index]]["name"])
+
+func _eat_berries() -> void:
+	if inventory_system.count(12) <= 0:
+		_show_message("没有星球浆果，寻找浆果灌木采集")
+		return
+	if survival_system.hunger >= 19.5:
+		_show_message("暂时不饿，不需要进食")
+		return
+	inventory_system.consume({12:1})
+	survival_system.eat(6.0)
+	_show_message("食用星球浆果，饥饿值恢复")
 
 func _craft() -> void:
 	if inventory_system.count(4) >= 1:
