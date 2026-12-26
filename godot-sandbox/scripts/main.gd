@@ -1,0 +1,452 @@
+extends Node3D
+
+const WORLD_SIZE := 40
+const MAX_HEIGHT := 14
+const REACH := 5.5
+const BLOCKS := {
+	1: {"name":"草方块","color":Color(0.30,0.56,0.24),"icon":"草"},
+	2: {"name":"泥土","color":Color(0.43,0.29,0.18),"icon":"土"},
+	3: {"name":"石头","color":Color(0.48,0.51,0.54),"icon":"石"},
+	4: {"name":"原木","color":Color(0.48,0.31,0.16),"icon":"木"},
+	5: {"name":"树叶","color":Color(0.17,0.40,0.18),"icon":"叶"},
+	6: {"name":"沙子","color":Color(0.78,0.70,0.48),"icon":"沙"},
+	7: {"name":"木板","color":Color(0.66,0.46,0.25),"icon":"板"}
+}
+const HOTBAR := [1,2,3,4,7,6]
+var blocks: Dictionary = {}
+var inventory: Dictionary = {1:0,2:0,3:0,4:0,5:0,6:0,7:0}
+var selected_slot := 0
+var player: CharacterBody3D
+var camera: Camera3D
+var sun: DirectionalLight3D
+var world_mesh: MeshInstance3D
+var world_body: StaticBody3D
+var hud: CanvasLayer
+var info_label: Label
+var inventory_label: Label
+var message_label: Label
+var stick_vector := Vector2.ZERO
+var stick_pointer := -1
+var look_pointer := -1
+var last_touch := Vector2.ZERO
+var jump_requested := false
+var day_clock := 0.22
+var elapsed := 0.0
+var is_paused := false
+var save_timer := 0.0
+var game_started := false
+
+func _ready() -> void:
+	_setup_input()
+	_build_environment()
+	_create_player()
+	_build_hud()
+	if not _load_world():
+		_generate_world()
+	_rebuild_world_mesh()
+	game_started = true
+	_update_hud()
+
+func _setup_input() -> void:
+	for action in ["move_forward","move_back","move_left","move_right","jump","run"]:
+		if not InputMap.has_action(action):
+			InputMap.add_action(action)
+	_add_key("move_forward", KEY_W)
+	_add_key("move_forward", KEY_UP)
+	_add_key("move_back", KEY_S)
+	_add_key("move_back", KEY_DOWN)
+	_add_key("move_left", KEY_A)
+	_add_key("move_left", KEY_LEFT)
+	_add_key("move_right", KEY_D)
+	_add_key("move_right", KEY_RIGHT)
+	_add_key("jump", KEY_SPACE)
+	_add_key("run", KEY_SHIFT)
+
+func _add_key(action: String, code: Key) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	InputMap.action_add_event(action, event)
+
+func _build_environment() -> void:
+	var environment_node := WorldEnvironment.new()
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color(0.16,0.36,0.66)
+	sky_material.sky_horizon_color = Color(0.63,0.78,0.91)
+	sky_material.ground_bottom_color = Color(0.12,0.15,0.12)
+	sky_material.ground_horizon_color = Color(0.48,0.55,0.43)
+	sky.sky_material = sky_material
+	environment.sky = sky
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	environment.ambient_light_sky_contribution = 0.72
+	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment_node.environment = environment
+	add_child(environment_node)
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-48,-35,0)
+	sun.light_energy = 1.15
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 65.0
+	add_child(sun)
+
+func _create_player() -> void:
+	player = CharacterBody3D.new()
+	player.name = "Player"
+	player.position = Vector3(20, 10, 20)
+	var collision := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.34
+	capsule.height = 1.8
+	collision.shape = capsule
+	collision.position.y = 0.9
+	player.add_child(collision)
+	camera = Camera3D.new()
+	camera.position.y = 1.55
+	camera.fov = 78.0
+	camera.current = true
+	player.add_child(camera)
+	add_child(player)
+
+func _generate_world() -> void:
+	blocks.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261226
+	for x in range(WORLD_SIZE):
+		for z in range(WORLD_SIZE):
+			var h := _terrain_height(x,z)
+			for y in range(h+1):
+				var block_id := 3
+				if y == h:
+					block_id = 6 if h <= 3 else 1
+				elif y >= h-3:
+					block_id = 6 if h <= 3 else 2
+				blocks[Vector3i(x,y,z)] = block_id
+			if rng.randf() > 0.982 and h > 4 and Vector2(x-20,z-20).length() > 5:
+				_make_tree(Vector3i(x,h+1,z),rng)
+	player.position = Vector3(20,_terrain_height(20,20)+2,20)
+
+func _terrain_height(x: int,z: int) -> int:
+	var wave := sin(float(x)*0.22)*1.5 + cos(float(z)*0.19)*1.35 + sin(float(x+z)*0.11)*1.0
+	return clampi(5+int(round(wave)),3,9)
+
+func _make_tree(base: Vector3i,rng: RandomNumberGenerator) -> void:
+	var trunk_height := rng.randi_range(3,5)
+	for y in range(trunk_height):
+		blocks[base+Vector3i(0,y,0)] = 4
+	for x in range(-2,3):
+		for z in range(-2,3):
+			for y in range(trunk_height-1,trunk_height+3):
+				if abs(x)+abs(z)+int(y==trunk_height+2) <= 4 and rng.randf() > 0.08:
+					var p := base+Vector3i(x,y,z)
+					if not blocks.has(p):
+						blocks[p] = 5
+
+func _block_material() -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 1.0
+	return material
+
+func _rebuild_world_mesh() -> void:
+	if is_instance_valid(world_mesh):
+		world_mesh.queue_free()
+	if is_instance_valid(world_body):
+		world_body.queue_free()
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var faces := [
+		{"n":Vector3i(0,1,0),"v":[Vector3(0,1,0),Vector3(1,1,0),Vector3(1,1,1),Vector3(0,1,0),Vector3(1,1,1),Vector3(0,1,1)],"shade":1.0},
+		{"n":Vector3i(0,-1,0),"v":[Vector3(0,0,1),Vector3(1,0,1),Vector3(1,0,0),Vector3(0,0,1),Vector3(1,0,0),Vector3(0,0,0)],"shade":0.55},
+		{"n":Vector3i(0,0,1),"v":[Vector3(0,0,1),Vector3(1,0,1),Vector3(1,1,1),Vector3(0,0,1),Vector3(1,1,1),Vector3(0,1,1)],"shade":0.82},
+		{"n":Vector3i(0,0,-1),"v":[Vector3(1,0,0),Vector3(0,0,0),Vector3(0,1,0),Vector3(1,0,0),Vector3(0,1,0),Vector3(1,1,0)],"shade":0.68},
+		{"n":Vector3i(1,0,0),"v":[Vector3(1,0,1),Vector3(1,0,0),Vector3(1,1,0),Vector3(1,0,1),Vector3(1,1,0),Vector3(1,1,1)],"shade":0.76},
+		{"n":Vector3i(-1,0,0),"v":[Vector3(0,0,0),Vector3(0,0,1),Vector3(0,1,1),Vector3(0,0,0),Vector3(0,1,1),Vector3(0,1,0)],"shade":0.72}
+	]
+	for block_position in blocks:
+		var block_id: int = blocks[block_position]
+		var base_color: Color = BLOCKS[block_id]["color"]
+		for face in faces:
+			if blocks.has(block_position+face["n"]):
+				continue
+			var shade: float = face["shade"]
+			for vertex in face["v"]:
+				vertices.append(Vector3(block_position)+vertex)
+				normals.append(Vector3(face["n"]))
+				colors.append(Color(base_color.r*shade,base_color.g*shade,base_color.b*shade))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	world_mesh = MeshInstance3D.new()
+	world_mesh.name = "VoxelTerrain"
+	world_mesh.mesh = mesh
+	world_mesh.material_override = _block_material()
+	add_child(world_mesh)
+	world_body = StaticBody3D.new()
+	world_body.name = "TerrainCollision"
+	var collision := CollisionShape3D.new()
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(vertices)
+	collision.shape = shape
+	world_body.add_child(collision)
+	add_child(world_body)
+
+func _build_hud() -> void:
+	hud = CanvasLayer.new()
+	add_child(hud)
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_PASS
+	hud.add_child(root)
+	info_label = Label.new()
+	info_label.position = Vector2(18,14)
+	info_label.add_theme_font_size_override("font_size",20)
+	info_label.add_theme_color_override("font_color",Color.WHITE)
+	root.add_child(info_label)
+	inventory_label = Label.new()
+	inventory_label.position = Vector2(18,45)
+	inventory_label.add_theme_font_size_override("font_size",15)
+	inventory_label.add_theme_color_override("font_color",Color.WHITE)
+	root.add_child(inventory_label)
+	message_label = Label.new()
+	message_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	message_label.position = Vector2(-180,76)
+	message_label.size = Vector2(360,40)
+	message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	message_label.add_theme_font_size_override("font_size",18)
+	root.add_child(message_label)
+	var stick := Panel.new()
+	stick.name = "TouchStick"
+	stick.position = Vector2(22,-170)
+	stick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	stick.size = Vector2(142,142)
+	stick.modulate = Color(1,1,1,0.28)
+	root.add_child(stick)
+	var stick_label := Label.new()
+	stick_label.text = "移动"
+	stick_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stick_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stick_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	stick.add_child(stick_label)
+	_add_button(root,"跳跃",Vector2(-88,-180),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_jump"))
+	_add_button(root,"挖掘",Vector2(-170,-260),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_mine"))
+	_add_button(root,"放置",Vector2(-88,-260),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_place"))
+	_add_button(root,"合成",Vector2(-252,-180),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_craft"))
+	_add_button(root,"暂停",Vector2(-18,14),Vector2(70,48),Control.PRESET_TOP_RIGHT,Callable(self,"_toggle_pause"))
+	var hotbar := HBoxContainer.new()
+	hotbar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	hotbar.position = Vector2(-190,-70)
+	hotbar.size = Vector2(380,58)
+	hotbar.add_theme_constant_override("separation",5)
+	root.add_child(hotbar)
+	for i in range(HOTBAR.size()):
+		var id: int = HOTBAR[i]
+		var button := Button.new()
+		button.text = str(i+1)+"\n"+BLOCKS[id]["icon"]
+		button.custom_minimum_size = Vector2(56,54)
+		button.pressed.connect(_select_slot.bind(i))
+		hotbar.add_child(button)
+	_add_button(root,"继续",Vector2(-110,-80),Vector2(100,52),Control.PRESET_CENTER,Callable(self,"_resume"))
+	_add_button(root,"保存并返回",Vector2(-110,-20),Vector2(140,48),Control.PRESET_CENTER,Callable(self,"_save_world"))
+	for child in root.get_children():
+		if child is Button and child.text in ["继续","保存并返回"]:
+			child.visible = false
+
+func _add_button(parent: Control,text: String,offset: Vector2,size: Vector2,preset: Control.LayoutPreset,callback: Callable) -> void:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = size
+	button.size = size
+	button.set_anchors_preset(preset)
+	button.position = offset
+	button.add_theme_font_size_override("font_size",16)
+	button.pressed.connect(callback)
+	parent.add_child(button)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var p := event.position
+		if event.pressed:
+			if p.x < 190 and p.y > get_viewport().get_visible_rect().size.y-190:
+				stick_pointer = event.index
+				_update_stick(p)
+			else:
+				look_pointer = event.index
+				last_touch = p
+		else:
+			if event.index == stick_pointer:
+				stick_pointer = -1
+				stick_vector = Vector2.ZERO
+			if event.index == look_pointer:
+				look_pointer = -1
+	elif event is InputEventScreenDrag:
+		if event.index == stick_pointer:
+			_update_stick(event.position)
+		elif event.index == look_pointer and not is_paused:
+			_apply_look(event.position-last_touch)
+			last_touch = event.position
+	elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not is_paused:
+		_apply_look(event.relative)
+
+func _update_stick(position: Vector2) -> void:
+	var center := Vector2(93,get_viewport().get_visible_rect().size.y-99)
+	stick_vector = ((position-center)/54.0).limit_length(1.0)
+
+func _apply_look(delta: Vector2) -> void:
+	if player == null:
+		return
+	player.rotate_y(-delta.x*0.004)
+	camera.rotation.x = clampf(camera.rotation.x-delta.y*0.003,-1.35,1.25)
+
+func _physics_process(delta: float) -> void:
+	if player == null or is_paused:
+		return
+	var keyboard := Vector2(Input.get_action_strength("move_right")-Input.get_action_strength("move_left"),Input.get_action_strength("move_back")-Input.get_action_strength("move_forward"))
+	var input_dir := (keyboard+stick_vector).limit_length(1.0)
+	var direction := (player.transform.basis*Vector3(input_dir.x,0,input_dir.y)).normalized()
+	var speed := 6.2 if Input.is_action_pressed("run") else 4.5
+	player.velocity.x = direction.x*speed
+	player.velocity.z = direction.z*speed
+	if not player.is_on_floor():
+		player.velocity.y -= 22.0*delta
+	else:
+		player.velocity.y = 0.0
+		if jump_requested or Input.is_action_just_pressed("jump"):
+			player.velocity.y = 7.5
+	jump_requested = false
+	player.move_and_slide()
+
+func _process(delta: float) -> void:
+	if is_paused:
+		return
+	elapsed += delta
+	day_clock = fposmod(day_clock+delta/420.0,1.0)
+	sun.rotation_degrees.x = -90.0+day_clock*360.0
+	sun.light_energy = 0.12+maxf(0.0,sin(day_clock*TAU))*1.2
+	save_timer += delta
+	if save_timer >= 30.0:
+		save_timer = 0.0
+		_save_world()
+	_update_hud()
+
+func _update_hud() -> void:
+	var phase := "白天" if sun.light_energy > 0.65 else "夜晚"
+	info_label.text = "方块世界  |  %s  |  生命 ♥♥♥♥♥" % phase
+	var pieces: Array[String] = []
+	for id in HOTBAR:
+		pieces.append("%s:%d" % [BLOCKS[id]["icon"],inventory.get(id,0)])
+	inventory_label.text = "背包  "+ "   ".join(pieces)
+
+func _show_message(text: String) -> void:
+	message_label.text = text
+	get_tree().create_timer(1.7).timeout.connect(func(): if is_instance_valid(message_label): message_label.text = "")
+
+func _jump() -> void:
+	jump_requested = true
+
+func _mine() -> void:
+	var hit := _target_block()
+	if hit.is_empty():
+		_show_message("准星没有对准方块")
+		return
+	var p: Vector3i = hit["position"]
+	var id: int = blocks[p]
+	blocks.erase(p)
+	inventory[id] = inventory.get(id,0)+1
+	_rebuild_world_mesh()
+	_show_message("采集到 "+BLOCKS[id]["name"])
+
+func _place() -> void:
+	var hit := _target_block()
+	if hit.is_empty():
+		_show_message("先瞄准一个方块侧面")
+		return
+	var target: Vector3i = hit["position"]+hit["normal"]
+	var id: int = HOTBAR[selected_slot]
+	if inventory.get(id,0) <= 0:
+		_show_message("背包里的"+BLOCKS[id]["name"]+"不够")
+		return
+	if target.distance_to(Vector3i(roundi(player.position.x),roundi(player.position.y),roundi(player.position.z))) < 2:
+		_show_message("不能把方块放在自己身上")
+		return
+	blocks[target] = id
+	inventory[id] -= 1
+	_rebuild_world_mesh()
+
+func _target_block() -> Dictionary:
+	var from := camera.global_position
+	var to := from+(-camera.global_transform.basis.z)*REACH
+	var query := PhysicsRayQueryParameters3D.create(from,to)
+	query.exclude = [player.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return {}
+	var pos: Vector3 = hit.position-hit.normal*0.015
+	return {"position":Vector3i(floori(pos.x),floori(pos.y),floori(pos.z)),"normal":Vector3i(roundi(hit.normal.x),roundi(hit.normal.y),roundi(hit.normal.z))}
+
+func _select_slot(index: int) -> void:
+	selected_slot = index
+	_show_message("选中 "+BLOCKS[HOTBAR[index]]["name"])
+
+func _craft() -> void:
+	if inventory.get(4,0) >= 1:
+		inventory[4] -= 1
+		inventory[7] = inventory.get(7,0)+4
+		_show_message("1 个原木合成 4 个木板")
+	else:
+		_show_message("需要先采集原木")
+
+func _toggle_pause() -> void:
+	is_paused = not is_paused
+	for child in hud.get_children():
+		if child is Control:
+			for item in child.get_children():
+				if item is Button and item.text in ["继续","保存并返回"]:
+					item.visible = is_paused
+	_show_message("游戏已暂停" if is_paused else "继续探索")
+
+func _resume() -> void:
+	is_paused = false
+	_toggle_pause() if false else null
+
+func _save_world() -> void:
+	var block_data: Array = []
+	for p in blocks:
+		block_data.append([p.x,p.y,p.z,blocks[p]])
+	var data := {"blocks":block_data,"inventory":inventory,"player":[player.position.x,player.position.y,player.position.z,player.rotation.y,camera.rotation.x],"day_clock":day_clock}
+	var file := FileAccess.open("user://block_world_save.json",FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify(data))
+		_show_message("世界已保存")
+
+func _load_world() -> bool:
+	if not FileAccess.file_exists("user://block_world_save.json"):
+		return false
+	var file := FileAccess.open("user://block_world_save.json",FileAccess.READ)
+	if file == null:
+		return false
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if not parsed is Dictionary or not parsed.has("blocks"):
+		return false
+	blocks.clear()
+	for row in parsed["blocks"]:
+		blocks[Vector3i(int(row[0]),int(row[1]),int(row[2]))] = int(row[3])
+	if parsed.has("inventory"):
+		inventory = parsed["inventory"]
+	if parsed.has("player") and parsed["player"].size() >= 5:
+		var p: Array = parsed["player"]
+		player.position = Vector3(float(p[0]),float(p[1]),float(p[2]))
+		player.rotation.y = float(p[3])
+		camera.rotation.x = float(p[4])
+	day_clock = float(parsed.get("day_clock",0.22))
+	return true
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		_save_world()
