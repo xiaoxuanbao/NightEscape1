@@ -25,6 +25,17 @@ jobs:
         run: |
           mkdir -p app/src/main/assets
           cp NightEscape/index.html app/src/main/assets/index.html
+      - name: Validate sandbox game JavaScript
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path('app/src/main/assets/index.html').read_text()
+          scripts = re.findall(r'<script>(.*?)</script>', html, re.S)
+          assert scripts, 'Game JavaScript was not found in the packaged asset'
+          Path('/tmp/blockland.js').write_text('\n'.join(scripts))
+          PY
+          node --check /tmp/blockland.js
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Build Identity V estimator APK
