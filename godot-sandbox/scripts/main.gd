@@ -19,7 +19,12 @@ const BLOCKS := {
 	9: {"name":"铁矿石","color":Color(0.69,0.48,0.34),"icon":"铁"},
 	10: {"name":"钻石矿石","color":Color(0.20,0.83,0.82),"icon":"钻"},
 	11: {"name":"浆果灌木","color":Color(0.35,0.62,0.28),"icon":"灌"},
-	12: {"name":"星球浆果","color":Color(0.78,0.22,0.42),"icon":"果"}
+	12: {"name":"星球浆果","color":Color(0.78,0.22,0.42),"icon":"果"},
+	13: {"name":"远古遗迹砖","color":Color(0.43,0.39,0.34),"icon":"遗"},
+	14: {"name":"异星水晶","color":Color(0.18,0.88,0.92),"icon":"晶"},
+	15: {"name":"铜矿石","color":Color(0.72,0.39,0.19),"icon":"铜"},
+	16: {"name":"冰晶方块","color":Color(0.68,0.88,0.98),"icon":"冰"},
+	17: {"name":"火山岩","color":Color(0.22,0.19,0.20),"icon":"岩"}
 }
 const HOTBAR := [1,2,3,4,7,6]
 var blocks: Dictionary = {}
@@ -168,9 +173,13 @@ func _generate_world() -> void:
 					var ore_roll := rng.randf()
 					if y <= 2 and ore_roll < 0.006:
 						block_id = 10
-					elif ore_roll < 0.025:
+					elif ore_roll < 0.018:
+						block_id = 14
+					elif ore_roll < 0.035:
 						block_id = 9
-					elif ore_roll < 0.075:
+					elif ore_roll < 0.055:
+						block_id = 15
+					elif ore_roll < 0.11:
 						block_id = 8
 				blocks[Vector3i(x,y,z)] = block_id
 			if rng.randf() > 0.982 and h > 4 and Vector2(x-32,z-32).length() > 5:
@@ -194,6 +203,12 @@ func _generate_world() -> void:
 						if Vector3(ox,oy,oz).length() <= radius and cave_pos.y >= 1 and cave_pos.y < _terrain_height(cave_pos.x,cave_pos.z)-1:
 							if blocks.get(cave_pos,0) == 3:
 								blocks.erase(cave_pos)
+	# 每个星球生成数座可进入的远古遗迹，作为探索和稀有材料来源
+	for ruin_index in range(4):
+		var ruin_x := rng.randi_range(8,WORLD_SIZE-9)
+		var ruin_z := rng.randi_range(8,WORLD_SIZE-9)
+		if Vector2(ruin_x-32,ruin_z-32).length() > 12:
+			_make_ruin(Vector3i(ruin_x,_terrain_height(ruin_x,ruin_z)+1,ruin_z))
 	player.position = Vector3(32,_terrain_height(32,32)+2,32)
 
 func _terrain_height(x: int,z: int) -> int:
@@ -212,6 +227,23 @@ func _make_tree(base: Vector3i,rng: RandomNumberGenerator) -> void:
 					var p := base+Vector3i(x,y,z)
 					if not blocks.has(p):
 						blocks[p] = 5
+
+func _make_ruin(origin: Vector3i) -> void:
+	for x in range(7):
+		for z in range(7):
+			blocks[origin+Vector3i(x,0,z)] = 13
+			for y in range(1,4):
+				if x == 0 or x == 6 or z == 0 or z == 6:
+					if not (x == 3 and z == 0 and y <= 2):
+						blocks[origin+Vector3i(x,y,z)] = 13
+	for y in range(1,4):
+		blocks[origin+Vector3i(0,y,0)] = 13
+		blocks[origin+Vector3i(6,y,0)] = 13
+		blocks[origin+Vector3i(0,y,6)] = 13
+		blocks[origin+Vector3i(6,y,6)] = 13
+	blocks[origin+Vector3i(3,1,3)] = 13
+	blocks[origin+Vector3i(3,2,3)] = 14
+	blocks[origin+Vector3i(3,3,3)] = 14
 
 func _block_material() -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -486,7 +518,7 @@ func _planet_block_color(id: int) -> Color:
 	var base: Color = BLOCKS[id]["color"]
 	if id == 1 or id == 6:
 		return planet_defs[current_planet]["grass"]
-	if id == 3 or id == 8 or id == 9 or id == 10:
+	if id == 3 or id == 8 or id == 9 or id == 10 or id == 15:
 		return planet_defs[current_planet]["stone"]
 	return base
 
