@@ -3,7 +3,8 @@ extends Node3D
 const InventorySystemScript = preload("res://scripts/systems/inventory_system.gd")
 const SurvivalSystemScript = preload("res://scripts/systems/survival_system.gd")
 
-const WORLD_SIZE := 40
+const WORLD_SIZE := 64
+const CHUNK_SIZE := 16
 const MAX_HEIGHT := 14
 const REACH := 5.5
 const BLOCKS := {
@@ -29,8 +30,8 @@ var player: CharacterBody3D
 var camera: Camera3D
 var sun: DirectionalLight3D
 var world_environment: WorldEnvironment
-var world_mesh: MeshInstance3D
-var world_body: StaticBody3D
+var chunk_root: Node3D
+var chunk_nodes: Dictionary = {}
 var hud: CanvasLayer
 var info_label: Label
 var inventory_label: Label
@@ -133,7 +134,7 @@ func _build_environment() -> void:
 func _create_player() -> void:
 	player = CharacterBody3D.new()
 	player.name = "Player"
-	player.position = Vector3(20, 10, 20)
+	player.position = Vector3(32, 10, 32)
 	var collision := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.34
@@ -172,14 +173,14 @@ func _generate_world() -> void:
 					elif ore_roll < 0.075:
 						block_id = 8
 				blocks[Vector3i(x,y,z)] = block_id
-			if rng.randf() > 0.982 and h > 4 and Vector2(x-20,z-20).length() > 5:
+			if rng.randf() > 0.982 and h > 4 and Vector2(x-32,z-32).length() > 5:
 				_make_tree(Vector3i(x,h+1,z),rng)
 			elif rng.randf() > 0.988 and h > 3:
 				var bush_pos := Vector3i(x,h+1,z)
 				if not blocks.has(bush_pos):
 					blocks[bush_pos] = 11
 	# 地下随机挖出洞室，并用短隧道连接，形成可探索的矿洞空间
-	for cave_index in range(18):
+	for cave_index in range(42):
 		var cx := rng.randi_range(3,WORLD_SIZE-4)
 		var cz := rng.randi_range(3,WORLD_SIZE-4)
 		var cy := rng.randi_range(1,3)
@@ -193,7 +194,7 @@ func _generate_world() -> void:
 						if Vector3(ox,oy,oz).length() <= radius and cave_pos.y >= 1 and cave_pos.y < _terrain_height(cave_pos.x,cave_pos.z)-1:
 							if blocks.get(cave_pos,0) == 3:
 								blocks.erase(cave_pos)
-	player.position = Vector3(20,_terrain_height(20,20)+2,20)
+	player.position = Vector3(32,_terrain_height(32,32)+2,32)
 
 func _terrain_height(x: int,z: int) -> int:
 	var scale: float = planet_defs[current_planet]["height"]
@@ -219,13 +220,16 @@ func _block_material() -> StandardMaterial3D:
 	return material
 
 func _rebuild_world_mesh() -> void:
-	if is_instance_valid(world_mesh):
-		world_mesh.queue_free()
-	if is_instance_valid(world_body):
-		world_body.queue_free()
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
+	if is_instance_valid(chunk_root):
+		chunk_root.queue_free()
+	chunk_root = Node3D.new()
+	chunk_root.name = "ChunkWorld"
+	chunk_nodes.clear()
+	add_child(chunk_root)
+
+	var chunk_vertices: Dictionary = {}
+	var chunk_normals: Dictionary = {}
+	var chunk_colors: Dictionary = {}
 	var faces := [
 		{"n":Vector3i(0,1,0),"v":[Vector3(0,1,0),Vector3(1,1,0),Vector3(1,1,1),Vector3(0,1,0),Vector3(1,1,1),Vector3(0,1,1)],"shade":1.0},
 		{"n":Vector3i(0,-1,0),"v":[Vector3(0,0,1),Vector3(1,0,1),Vector3(1,0,0),Vector3(0,0,1),Vector3(1,0,0),Vector3(0,0,0)],"shade":0.55},
@@ -234,39 +238,65 @@ func _rebuild_world_mesh() -> void:
 		{"n":Vector3i(1,0,0),"v":[Vector3(1,0,1),Vector3(1,0,0),Vector3(1,1,0),Vector3(1,0,1),Vector3(1,1,0),Vector3(1,1,1)],"shade":0.76},
 		{"n":Vector3i(-1,0,0),"v":[Vector3(0,0,0),Vector3(0,0,1),Vector3(0,1,1),Vector3(0,0,0),Vector3(0,1,1),Vector3(0,1,0)],"shade":0.72}
 	]
+
 	for block_position in blocks:
 		var block_id: int = blocks[block_position]
+		var key := Vector2i(floori(float(block_position.x) / CHUNK_SIZE), floori(float(block_position.z) / CHUNK_SIZE))
+		if not chunk_vertices.has(key):
+			chunk_vertices[key] = []
+			chunk_normals[key] = []
+			chunk_colors[key] = []
+		var verts: Array = chunk_vertices[key]
+		var norms: Array = chunk_normals[key]
+		var cols: Array = chunk_colors[key]
 		var base_color: Color = _planet_block_color(block_id)
 		for face in faces:
-			if blocks.has(block_position+face["n"]):
+			if blocks.has(block_position + face["n"]):
 				continue
-			var shade: float = face["shade"]
 			for vertex in face["v"]:
-				vertices.append(Vector3(block_position)+vertex)
-				normals.append(Vector3(face["n"]))
-				colors.append(Color(base_color.r*shade,base_color.g*shade,base_color.b*shade))
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_COLOR] = colors
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	world_mesh = MeshInstance3D.new()
-	world_mesh.name = "VoxelTerrain"
-	world_mesh.mesh = mesh
-	world_mesh.material_override = _block_material()
-	# 方块数量较多时，关闭整片地形的逐块投影可明显减轻手机端渲染负担
-	world_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(world_mesh)
-	world_body = StaticBody3D.new()
-	world_body.name = "TerrainCollision"
-	var collision := CollisionShape3D.new()
-	var shape := ConcavePolygonShape3D.new()
-	shape.set_faces(vertices)
-	collision.shape = shape
-	world_body.add_child(collision)
-	add_child(world_body)
+				verts.append(Vector3(block_position) + vertex)
+				norms.append(Vector3(face["n"]))
+				var shade: float = face["shade"]
+				cols.append(Color(base_color.r * shade, base_color.g * shade, base_color.b * shade))
+		chunk_vertices[key] = verts
+		chunk_normals[key] = norms
+		chunk_colors[key] = cols
+
+	for key in chunk_vertices:
+		var vertices := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var colors := PackedColorArray()
+		for vertex in chunk_vertices[key]:
+			vertices.append(vertex)
+		for normal in chunk_normals[key]:
+			normals.append(normal)
+		for color in chunk_colors[key]:
+			colors.append(color)
+		if vertices.is_empty():
+			continue
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_COLOR] = colors
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var chunk := Node3D.new()
+		chunk.name = "Chunk_%d_%d" % [key.x, key.y]
+		var mesh_instance := MeshInstance3D.new()
+		mesh_instance.mesh = mesh
+		mesh_instance.material_override = _block_material()
+		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		chunk.add_child(mesh_instance)
+		var body := StaticBody3D.new()
+		var collision := CollisionShape3D.new()
+		var shape := ConcavePolygonShape3D.new()
+		shape.set_faces(vertices)
+		collision.shape = shape
+		body.add_child(collision)
+		chunk.add_child(body)
+		chunk_root.add_child(chunk)
+		chunk_nodes[key] = chunk
 
 func _build_hud() -> void:
 	hud = CanvasLayer.new()
@@ -448,7 +478,7 @@ func _survival_death() -> void:
 	survival_system.oxygen = 100.0
 	oxygen_level = 100.0
 	player.velocity = Vector3.ZERO
-	player.position = Vector3(20, _terrain_height(20,20)+3, 20)
+	player.position = Vector3(32, _terrain_height(32,32)+3, 32)
 	_show_message("你已倒下，返回本星球安全区域")
 	_save_world()
 
