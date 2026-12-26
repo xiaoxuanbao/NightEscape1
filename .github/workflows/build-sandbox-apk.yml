@@ -49,7 +49,7 @@ jobs:
       - name: Export Android APK
         run: |
           mkdir -p godot-sandbox/build
-          godot-bin/Godot_v4.3-stable_linux.x86_64 --headless --verbose --path godot-sandbox --export-debug "Android" godot-sandbox/build/BlockWorld.apk
+          godot-bin/Godot_v4.3-stable_linux.x86_64 --headless --verbose --path godot-sandbox --export-debug "Android" build/BlockWorld.apk
           test -s godot-sandbox/build/BlockWorld.apk
           ls -lh godot-sandbox/build/BlockWorld.apk
 
