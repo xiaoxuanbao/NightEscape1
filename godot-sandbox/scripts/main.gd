@@ -1004,6 +1004,8 @@ func _load_world() -> bool:
 		blocks[Vector3i(int(row[0]),int(row[1]),int(row[2]))] = int(row[3])
 	if parsed.has("inventory"):
 		inventory_system.load_data(parsed["inventory"])
+		rocket_engine_built = inventory_system.count(20) > 0
+		fuel_cell_built = inventory_system.count(21) > 0
 	if parsed.has("player") and parsed["player"].size() >= 5:
 		var p: Array = parsed["player"]
 		player.position = Vector3(float(p[0]),float(p[1]),float(p[2]))
