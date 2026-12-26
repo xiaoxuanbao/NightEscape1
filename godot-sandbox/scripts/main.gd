@@ -43,6 +43,11 @@ var game_started := false
 
 var current_planet := 0
 var planet_panel: Panel
+var suit_panel: Panel
+var oxygen_level := 100.0
+var suit_equipped := false
+var oxygen_tank := false
+var oxygen_hud: Label
 var planet_defs := [
 	{"name":"地球","gravity":22.0,"sky":Color(0.16,0.36,0.66),"grass":Color(0.30,0.56,0.24),"stone":Color(0.48,0.51,0.54),"height":1.0,"day":420.0},
 	{"name":"月球","gravity":3.6,"sky":Color(0.025,0.03,0.07),"grass":Color(0.48,0.48,0.50),"stone":Color(0.34,0.35,0.39),"height":0.65,"day":300.0},
@@ -289,6 +294,12 @@ func _build_hud() -> void:
 	_add_button(root,"放置",Vector2(-88,-260),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_place"))
 	_add_button(root,"合成",Vector2(-252,-180),Vector2(72,66),Control.PRESET_BOTTOM_RIGHT,Callable(self,"_craft"))
 	_add_button(root,"星际火箭",Vector2(-105,70),Vector2(100,48),Control.PRESET_TOP_RIGHT,Callable(self,"_open_planet_panel"))
+	_add_button(root,"宇航装备",Vector2(-210,70),Vector2(100,48),Control.PRESET_TOP_RIGHT,Callable(self,"_open_suit_panel"))
+	oxygen_hud = Label.new()
+	oxygen_hud.position = Vector2(18,72)
+	oxygen_hud.add_theme_font_size_override("font_size",16)
+	oxygen_hud.add_theme_color_override("font_color",Color(0.55,0.9,1.0))
+	root.add_child(oxygen_hud)
 	_add_button(root,"暂停",Vector2(-18,14),Vector2(70,48),Control.PRESET_TOP_RIGHT,Callable(self,"_toggle_pause"))
 	var hotbar := HBoxContainer.new()
 	hotbar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -373,6 +384,12 @@ func _physics_process(delta: float) -> void:
 			player.velocity.y = 7.5
 	jump_requested = false
 	player.move_and_slide()
+	if current_planet != 0 and not (suit_equipped and oxygen_tank):
+		oxygen_level = maxf(0.0,oxygen_level-delta*5.0)
+		if oxygen_level <= 0.0:
+			player.velocity.y = -2.0
+	else:
+		oxygen_level = minf(100.0,oxygen_level+delta*2.5)
 
 func _process(delta: float) -> void:
 	if is_paused:
@@ -393,6 +410,7 @@ func _process(delta: float) -> void:
 func _update_hud() -> void:
 	var phase := "白天" if sun.light_energy > 0.65 else "夜晚"
 	info_label.text = "%s  |  %s  |  生命 ♥♥♥♥♥" % [planet_defs[current_planet]["name"],phase]
+	oxygen_hud.text = "氧气 %d%%  | 宇航服：%s" % [int(oxygen_level), "完整" if suit_equipped and oxygen_tank else "未完整"]
 	var pieces: Array[String] = []
 	for id in HOTBAR:
 		pieces.append("%s:%d" % [BLOCKS[id]["icon"],inventory.get(id,0)])
@@ -409,6 +427,67 @@ func _planet_block_color(id: int) -> Color:
 	if id == 3 or id == 8 or id == 9 or id == 10:
 		return planet_defs[current_planet]["stone"]
 	return base
+
+
+func _open_suit_panel() -> void:
+	if is_instance_valid(suit_panel):
+		suit_panel.queue_free()
+	suit_panel = Panel.new()
+	suit_panel.set_anchors_preset(Control.PRESET_CENTER)
+	suit_panel.position = Vector2(-160,-170)
+	suit_panel.size = Vector2(320,340)
+	hud.add_child(suit_panel)
+	var layout := VBoxContainer.new()
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.add_theme_constant_override("separation",8)
+	suit_panel.add_child(layout)
+	var title := Label.new()
+	title.text = "宇航装备工作台"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layout.add_child(title)
+	var status := Label.new()
+	status.text = "宇航服："+("已制作" if suit_equipped else "未制作")+"\n氧气罐："+("已安装" if oxygen_tank else "未安装")
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layout.add_child(status)
+	var recipe := Label.new()
+	recipe.text = "宇航服：铁矿石8 + 钻石2\n氧气罐：铁矿石5 + 煤炭3"
+	recipe.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layout.add_child(recipe)
+	var a := Button.new()
+	a.text = "制作宇航服"
+	a.pressed.connect(_craft_spacesuit)
+	layout.add_child(a)
+	var b := Button.new()
+	b.text = "制作氧气罐"
+	b.pressed.connect(_craft_oxygen_tank)
+	layout.add_child(b)
+	var close := Button.new()
+	close.text = "关闭"
+	close.pressed.connect(func(): suit_panel.queue_free())
+	layout.add_child(close)
+
+func _craft_spacesuit() -> void:
+	if suit_equipped:
+		_show_message("已经拥有宇航服")
+	elif inventory.get(9,0) >= 8 and inventory.get(10,0) >= 2:
+		inventory[9] -= 8
+		inventory[10] -= 2
+		suit_equipped = true
+		_show_message("宇航服制作完成")
+	else:
+		_show_message("材料不足：铁矿石8、钻石2")
+
+func _craft_oxygen_tank() -> void:
+	if oxygen_tank:
+		_show_message("氧气罐已经安装")
+	elif inventory.get(9,0) >= 5 and inventory.get(8,0) >= 3:
+		inventory[9] -= 5
+		inventory[8] -= 3
+		oxygen_tank = true
+		oxygen_level = 100.0
+		_show_message("氧气罐安装完成")
+	else:
+		_show_message("材料不足：铁矿石5、煤炭3")
 
 func _open_planet_panel() -> void:
 	if is_instance_valid(planet_panel):
@@ -480,6 +559,9 @@ func _load_planet_world() -> bool:
 		var p: Array = parsed["player"]
 		player.position = Vector3(float(p[0]),float(p[1]),float(p[2]))
 	day_clock = float(parsed.get("day_clock",0.22))
+	oxygen_level = float(parsed.get("oxygen",100.0))
+	suit_equipped = bool(parsed.get("suit",false))
+	oxygen_tank = bool(parsed.get("tank",false))
 	return true
 
 func _save_planet_world() -> void:
@@ -488,7 +570,7 @@ func _save_planet_world() -> void:
 	var rows: Array = []
 	for p in blocks:
 		rows.append([p.x,p.y,p.z,blocks[p]])
-	var data := {"blocks":rows,"inventory":inventory,"player":[player.position.x,player.position.y,player.position.z],"day_clock":day_clock,"planet":current_planet}
+	var data := {"blocks":rows,"inventory":inventory,"player":[player.position.x,player.position.y,player.position.z],"day_clock":day_clock,"planet":current_planet,"oxygen":oxygen_level,"suit":suit_equipped,"tank":oxygen_tank}
 	var f := FileAccess.open(folder+"planet_"+str(current_planet)+".json",FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(data))
